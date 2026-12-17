@@ -17,6 +17,8 @@
 #include <SD.h>
 #include <DNSServer.h>
 #include <WebServer.h>
+#include "../rtcclock.h"
+#include "../session.h"
 
 namespace mod {
 
@@ -72,8 +74,9 @@ static void handleLogin() {
   String u = s_web.arg("u");
   String p = s_web.arg("p");
   String ip = s_web.client().remoteIP().toString();
-  String line = String(millis()) + "," + ip + ",\"" + u + "\",\"" + p + "\"";
+  String line = clk::stamp() + "," + ip + ",\"" + u + "\",\"" + p + "\"";
   sdlog::appendLine(s_logPath, line);
+  session::bump("portal_creds");
   s_caps++;
   // Send them onward so the pretext stays believable.
   s_web.send(200, "text/html",
@@ -125,7 +128,7 @@ void evilPortal() {
 
   s_caps = 0;
   s_logPath = sdlog::uniquePath("portal", "csv");
-  sdlog::appendLine(s_logPath, "time_ms,client_ip,user,pass");
+  sdlog::appendLine(s_logPath, "time,client_ip,user,pass");
 
   ui::LogPane pane("Captive portal");
   pane.push("SSID " + ssid);

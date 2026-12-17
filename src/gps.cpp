@@ -1,5 +1,6 @@
 #include "gps.h"
 #include "config.h"
+#include "rtcclock.h"
 #include <HardwareSerial.h>
 
 namespace gps {
@@ -45,11 +46,30 @@ static bool parseGGA(const String& s) {
   return true;
 }
 
+// $--RMC,hhmmss,A,lat,N,lon,E,spd,cog,ddmmyy,...  -> seed the software clock.
+static void parseRMC(const String& s) {
+  if (!s.startsWith("$GPRMC") && !s.startsWith("$GNRMC")) return;
+  int f = 0; String tok, tm, dt; char status = 0;
+  for (int i = 0; i <= (int)s.length(); ++i) {
+    char c = (i < (int)s.length()) ? s[i] : ',';
+    if (c == ',' || c == '*') {
+      if (f == 1) tm = tok;
+      else if (f == 2) status = tok.length() ? tok[0] : 0;
+      else if (f == 9) dt = tok;
+      f++; tok = "";
+    } else tok += c;
+  }
+  if (status != 'A' || tm.length() < 6 || dt.length() < 6) return;
+  int hh = tm.substring(0, 2).toInt(), mi = tm.substring(2, 4).toInt(), ss = tm.substring(4, 6).toInt();
+  int dd = dt.substring(0, 2).toInt(), mo = dt.substring(2, 4).toInt(), yy = dt.substring(4, 6).toInt();
+  clk::setUTC(2000 + yy, mo, dd, hh, mi, ss);
+}
+
 void update() {
   if (!s_begun) return;
   while (Ser.available()) {
     char c = Ser.read();
-    if (c == '\n') { parseGGA(s_nmea); s_nmea = ""; }
+    if (c == '\n') { parseGGA(s_nmea); parseRMC(s_nmea); s_nmea = ""; }
     else if (c != '\r') s_nmea += c;
     if (s_nmea.length() > 120) s_nmea = "";
   }

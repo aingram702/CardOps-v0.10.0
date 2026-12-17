@@ -11,6 +11,8 @@
 #include "../ui.h"
 #include "../sdlog.h"
 #include "../config.h"
+#include "../rtcclock.h"
+#include "../session.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
 
@@ -78,7 +80,8 @@ void wids() {
   esp_wifi_set_channel(s_ch, WIFI_SECOND_CHAN_NONE);
 
   String path = sdlog::uniquePath("wids", "csv");
-  sdlog::appendLine(path, "time_ms,type,src,dst,ch,rssi");
+  String jpath = sdlog::jsonSibling(path);
+  sdlog::appendLine(path, "time,type,src,dst,ch,rssi");
 
   ui::LogPane pane("WIDS: deauth watch");
   pane.push("listening...");
@@ -97,8 +100,13 @@ void wids() {
     Evt e;
     while (pop(e)) {
       const char* t = (e.subtype == 0x0C) ? "DEAUTH" : "DISASSOC";
-      sdlog::appendLine(path, String(millis()) + "," + t + "," + mac6(e.src) + "," +
+      sdlog::appendLine(path, clk::stamp() + "," + t + "," + mac6(e.src) + "," +
                               mac6(e.dst) + "," + String(e.ch) + "," + String(e.rssi));
+      if (gFlags.jsonExport)
+        sdlog::appendLine(jpath, "{\"ts\":\"" + clk::stamp() + "\",\"type\":\"" + t +
+          "\",\"src\":\"" + mac6(e.src) + "\",\"dst\":\"" + mac6(e.dst) + "\",\"ch\":" +
+          e.ch + ",\"rssi\":" + e.rssi + "}");
+      session::bump("wids_events");
       pane.push(String(t) + " c" + e.ch + " " + mac6(e.src).substring(9));
     }
 

@@ -12,6 +12,9 @@
 #include "../ui.h"
 #include "../sdlog.h"
 #include "../config.h"
+#include "../gps.h"
+#include "../rtcclock.h"
+#include "../session.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
 
@@ -106,8 +109,10 @@ void wifiRecon() {
   esp_wifi_set_promiscuous_rx_cb(&sniffer);
   esp_wifi_set_promiscuous(true);
 
+  gps::begin();
   String path = sdlog::uniquePath("probes", "csv");
-  sdlog::appendLine(path, "time_ms,sta_mac,rssi,probed_ssid");
+  String jpath = sdlog::jsonSibling(path);
+  sdlog::appendLine(path, "time,sta_mac,rssi,probed_ssid,lat,lon");
 
   ui::LogPane pane("Recon: probe req");
   uint8_t ch = gFlags.fixedChannel ? gFlags.fixedChannel : 1;
@@ -116,6 +121,7 @@ void wifiRecon() {
 
   for (;;) {
     if (pane.pumpExit()) break;
+    gps::update();
 
     // channel hop (2.4 GHz, 1..13) unless locked
     if (!gFlags.fixedChannel && millis() - lastHop > 250) {
@@ -127,8 +133,12 @@ void wifiRecon() {
     Hit h;
     while (popHit(h)) {
       String ssid = strlen(h.ssid) ? String(h.ssid) : String("<broadcast>");
-      sdlog::appendLine(path, String(millis()) + "," + macStr(h.mac) + "," +
-                              String(h.rssi) + "," + ssid);
+      sdlog::appendLine(path, clk::stamp() + "," + macStr(h.mac) + "," +
+                              String(h.rssi) + "," + ssid + "," + gps::csv());
+      if (gFlags.jsonExport)
+        sdlog::appendLine(jpath, "{\"ts\":\"" + clk::stamp() + "\",\"sta\":\"" + macStr(h.mac) +
+          "\",\"rssi\":" + h.rssi + ",\"ssid\":\"" + sdlog::jesc(ssid) + "\",\"gps\":\"" + gps::csv() + "\"}");
+      session::bump("probes");
       char line[42];
       snprintf(line, sizeof(line), "%s %4d %s",
                macStr(h.mac).substring(9).c_str(), h.rssi, ssid.c_str());

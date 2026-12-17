@@ -23,6 +23,11 @@ String uniquePath(const char* prefix, const char* ext);
 // Append a line (adds '\n'). Opens/closes each call - resilient to yanked cards.
 bool appendLine(const String& path, const String& line);
 
+// JSON export helpers: jsonSibling("/cardops/scan_0001.csv") ->
+// "/cardops/scan_0001.jsonl"; jesc() escapes a value for embedding in JSON.
+String jsonSibling(const String& csvPath);
+String jesc(const String& s);
+
 // ---- pcap helpers (DLT_IEEE802_11 = 105) for handshake capture -------------
 bool pcapOpen(const String& path);
 bool pcapWrite(const uint8_t* frame, uint16_t len);

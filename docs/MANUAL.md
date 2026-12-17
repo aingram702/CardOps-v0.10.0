@@ -207,6 +207,7 @@ Set `CARDOPS_OPERATOR` / `CARDOPS_ENGAGEMENT` in `config.h`; both are written to
 | `/cardops/oui.txt` | `AABBCC Vendor name` per line | WiFi scan detail view |
 | `/cardops/portal/*.html` | HTML pretext page; must POST fields `u` & `p` to `/login` | Captive portal |
 | `/cardops/payloads/*.txt` | DuckyScript | BadUSB (badusb build) |
+| `/cardops/cardops.ini` | `key = value` (operator, engagement, active, portal, json, channel, brightness, lora_freq, lora_sf) | boot config (overrides NVS) |
 
 **Output files (auto-named `prefix_NNNN.ext`):**
 
@@ -306,6 +307,34 @@ Toggle Active-TX and Portal rails (with confirm), cycle the channel lock
 ### System info
 Board, MAC, flash size, free heap, SD status, battery level/charge.
 
+### Set clock
+Manually seed the software clock (UTC `YYYYMMDDhhmmss`). The GPS seeds it
+automatically when the Cap has a fix; timestamps otherwise fall back to uptime.
+
+### 0.6 modules (quick reference)
+- **Assoc map** (WiFi) — passive STA↔BSSID mapping → `assoc_*.csv`.
+- **Target hand-off** — press `t` on a Scan detail view to set the shared
+  target; Handshake offers "Use target?" and Packet capture defaults to its
+  channel.
+- **Handshake quality** — the capture status shows `PMKID!` / `4WAY!` /
+  `partial`; a `handshake_*.txt` sidecar records the verdict + GPS.
+- **Host discovery** (Network) — ICMP sweep of the local /24 → `hosts_*.csv`.
+- **Service banners** — grab banners on common ports of a host → `banners_*.csv`.
+- **DHCP / gateway** — IP/mask/gw/DNS + captive-portal probe → `netinfo_*.csv`.
+- **mDNS/SSDP/NBNS** — service discovery → `discovery_*.csv`.
+- **LoRaWAN sniffer** — PHY field decode (MType/DevAddr/FCnt) → `lorawan_*.csv`.
+- **Meshtastic sniff** — LongFast preset RX, from/to header → `mesh_*.csv`.
+- **RFID UID library** — captured UIDs saved to `uid_library.csv`; pick one to
+  clone to a magic card (gated).
+- **Mifare key recovery** — dictionary recovery + per-sector key map →
+  `recover_*.txt`. NOTE: on-device crypto1 nested/darkside is *not* implemented
+  (the RFID2 library doesn't expose raw nonce transceive); unknown sectors are
+  listed for an offline attack (Proxmark/mfoc).
+- **BLE scan / GATT** — NimBLE device scan and service/characteristic enum →
+  `ble_*.csv`, `gatt_*.csv`.
+- **BLE-HID** — advertise as a BT keyboard, type an operator line on pairing
+  (gated). Needs `CARDOPS_WITH_BLE_HID=1`.
+
 ---
 
 ## 11. BadUSB & DuckyScript
@@ -316,10 +345,47 @@ and CardOps types it into the host it's plugged into. For authorized
 physical-access assessments only.
 
 **Supported commands:** `REM`, `DELAY <ms>`, `DEFAULTDELAY/DEFAULT_DELAY <ms>`,
-`STRING <text>`, `STRINGLN <text>`, `REPEAT <n>`, `ENTER`, `GUI`/`WINDOWS`/`WIN`,
-`CTRL`/`CONTROL`, `ALT`, `SHIFT`, `TAB`, `ESC`/`ESCAPE`, `SPACE`, `DELETE`/`DEL`,
-`BACKSPACE`, `CAPSLOCK`, `UP`/`DOWN`/`LEFT`/`RIGHT`, `PAGEUP`/`PAGEDOWN`, `HOME`,
-`END`, `INSERT`, `F1`–`F12`, and modifier combos (`GUI r`, `CTRL ALT DELETE`).
+`KEYDELAY/STRING_DELAY <ms>` (per-char typing delay), `DELAY_RANDOM <min> <max>`,
+`STRING <text>`, `STRINGLN <text>`, `HOLD <keys>` / `RELEASE` (chorded holds),
+`REPEAT <n>`, `ENTER`, `GUI`/`WINDOWS`/`WIN`, `CTRL`/`CONTROL`, `ALT`, `SHIFT`,
+`TAB`, `ESC`/`ESCAPE`, `SPACE`, `DELETE`/`DEL`, `BACKSPACE`, `CAPSLOCK`,
+`UP`/`DOWN`/`LEFT`/`RIGHT`, `PAGEUP`/`PAGEDOWN`, `HOME`, `END`, `INSERT`,
+`F1`–`F12`, and modifier combos (`GUI r`, `CTRL ALT DELETE`). DuckyScript 3.0
+control flow (`IF`/`WHILE`/variables) is not implemented.
+
+### USB mass-storage exfil (badusb build)
+`USB / HID → Mass-storage exfil` (gated) presents a removable USB drive backed by
+`/cardops/exfil.img` (default 16 MB, `CARDOPS_MSC_MB`). The host may offer to
+format it on first use — expected. Files the host writes land in the image;
+mount/extract it later on your box (`mount -o loop exfil.img`). Needs no raw-SD
+block driver. Run one of BadUSB keyboard / MSC per session (power-cycle between).
+
+---
+
+## 14. Companion tool & runtime config
+
+**Report generator** (`tools/cardops2report.py`, pure stdlib):
+```bash
+python3 tools/cardops2report.py /path/to/SD/cardops -o report.md
+python3 tools/cardops2report.py /path/to/SD/cardops --json
+```
+Summarizes APs/evil-twins, hosts, open ports, banners, service discovery,
+handshakes + crackability, recovered RFID keys, portal creds, BLE/LoRa counts,
+and operator-flagged findings.
+
+**`/cardops/cardops.ini`** (optional) sets per-engagement defaults at boot,
+overriding saved NVS values:
+```ini
+operator   = you
+engagement = ACME-2026-001
+active     = false
+portal     = false
+json       = true
+channel    = 0
+brightness = 180
+lora_freq  = 868.1
+lora_sf    = 7
+```
 
 Example (`/cardops/payloads/demo.txt`):
 ```

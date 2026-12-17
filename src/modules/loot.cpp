@@ -7,6 +7,7 @@
 #include "../ui.h"
 #include "../sdlog.h"
 #include "../config.h"
+#include "../rtcclock.h"
 #include <SD.h>
 #include <M5Cardputer.h>
 
@@ -54,6 +55,57 @@ static void viewFile(const String& path) {
   }
 }
 
+// Hex viewer: 64 bytes/screen (8 rows of 8), scroll by page.
+static void hexView(const String& path) {
+  File f = SD.open(path, FILE_READ);
+  if (!f) { ui::toast("open failed", 1000); return; }
+  uint32_t size = f.size();
+  auto& d = M5Cardputer.Display;
+  uint32_t off = 0;
+  String title = path.substring(path.lastIndexOf('/') + 1);
+  for (;;) {
+    ui::header(title.c_str());
+    uint8_t buf[64];
+    f.seek(off);
+    int n = f.read(buf, 64);
+    d.setTextColor(0xFFFF, 0x0000);
+    for (int r = 0; r < 8 && r * 8 < n; ++r) {
+      char line[48]; int p = 0;
+      p += snprintf(line + p, sizeof(line) - p, "%04X ", (unsigned)(off + r * 8));
+      for (int i = 0; i < 8; ++i) {
+        int idx = r * 8 + i;
+        if (idx < n) p += snprintf(line + p, sizeof(line) - p, "%02X", buf[idx]);
+        else         p += snprintf(line + p, sizeof(line) - p, "  ");
+        if (i == 3) p += snprintf(line + p, sizeof(line) - p, " ");
+      }
+      p += snprintf(line + p, sizeof(line) - p, " ");
+      for (int i = 0; i < 8; ++i) {
+        int idx = r * 8 + i;
+        char c = (idx < n && buf[idx] >= 32 && buf[idx] < 127) ? (char)buf[idx] : (idx < n ? '.' : ' ');
+        p += snprintf(line + p, sizeof(line) - p, "%c", c);
+      }
+      d.setCursor(2, 18 + r * 13);
+      d.print(line);
+    }
+    d.fillRect(0, SCR_H - 12, SCR_W, 12, 0x8410);
+    d.setTextColor(0x0000, 0x8410);
+    d.setCursor(4, SCR_H - 10);
+    d.print(String(off) + "/" + String(size) + "  ;/. page  `=back");
+    d.setTextColor(0xFFFF, 0x0000);
+
+    char k = 0; while (!(k = ui::readKey())) delay(5);
+    if (k == KEY_BACK) { f.close(); return; }
+    else if (k == KEY_DOWN && off + 64 < size) off += 64;
+    else if (k == KEY_UP && off >= 64) off -= 64;
+  }
+}
+
+// Flag a capture as a finding: append its path to /cardops/findings.txt.
+static void flagFile(const String& path) {
+  sdlog::appendLine(LOG_ROOT "/findings.txt", clk::stamp() + "," + path);
+  ui::toast("flagged as finding", 900);
+}
+
 // Browse one directory; returns when the user backs out of it.
 static void browse(const String& dirPath) {
   for (;;) {
@@ -82,9 +134,11 @@ static void browse(const String& dirPath) {
     if (isDir[sel]) { browse(paths[sel]); continue; }
 
     // file actions
-    int a = ui::menu(names[sel].c_str(), { "View", "Delete", "Back" });
+    int a = ui::menu(names[sel].c_str(), { "View text", "Hex view", "Flag finding", "Delete", "Back" });
     if (a == 0) viewFile(paths[sel]);
-    else if (a == 1) {
+    else if (a == 1) hexView(paths[sel]);
+    else if (a == 2) flagFile(paths[sel]);
+    else if (a == 3) {
       if (ui::confirm("Delete file?", names[sel].c_str(), "cannot be undone")) {
         if (SD.remove(paths[sel])) ui::toast("deleted", 800);
         else ui::toast("delete failed", 1000);

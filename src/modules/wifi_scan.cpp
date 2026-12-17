@@ -8,6 +8,7 @@
 #include "../sdlog.h"
 #include "../config.h"
 #include "../gps.h"
+#include "../session.h"
 #include <WiFi.h>
 #include <SD.h>
 #include <algorithm>
@@ -73,6 +74,7 @@ void wifiScan() {
 
   // log to CSV (GPS-tagged)
   String path = sdlog::uniquePath("scan", "csv");
+  String jpath = sdlog::jsonSibling(path);
   sdlog::appendLine(path, "ssid,bssid,channel,rssi,enc,hidden,twins,lat,lon");
 
   std::vector<String> rows; rows.reserve(n);
@@ -85,6 +87,12 @@ void wifiScan() {
                             String(WiFi.channel(i)) + "," + String(WiFi.RSSI(i)) + "," +
                             encStr(WiFi.encryptionType(i)) + "," + (hidden ? "1" : "0") + "," +
                             String(twins) + "," + gps::csv());
+    if (gFlags.jsonExport)
+      sdlog::appendLine(jpath, "{\"ssid\":\"" + sdlog::jesc(hidden ? "<hidden>" : ssid) +
+        "\",\"bssid\":\"" + WiFi.BSSIDstr(i) + "\",\"ch\":" + WiFi.channel(i) +
+        ",\"rssi\":" + WiFi.RSSI(i) + ",\"enc\":\"" + encStr(WiFi.encryptionType(i)) +
+        "\",\"hidden\":" + (hidden ? "true" : "false") + ",\"twins\":" + twins +
+        ",\"gps\":\"" + gps::csv() + "\"}");
     char row[52];
     snprintf(row, sizeof(row), "%s%4d c%-2d %-6s %s", twins ? "!" : " ",
              WiFi.RSSI(i), WiFi.channel(i), encStr(WiFi.encryptionType(i)),
@@ -92,6 +100,7 @@ void wifiScan() {
     rows.push_back(String(row));
   }
 
+  session::bump("wifi_aps", n);
   String title = "APs:" + String(n) + (gps::hasFix() ? " +gps" : "");
   for (;;) {
     int sel = ui::menu(title.c_str(), rows);
@@ -106,8 +115,21 @@ void wifiScan() {
     if (v.length()) dp.push("oui  " + v.substring(0, 30));
     int tw = twinCount(i);
     if (tw) dp.push("** EVIL-TWIN? " + String(tw + 1) + " BSSIDs **");
-    dp.status("`=back");
-    while (!dp.pumpExit()) delay(20);
+    dp.status("t=set target  `=back");
+    for (;;) {
+      char k = ui::readKey();
+      if (k == KEY_BACK) break;
+      if (k == 't') {
+        gTarget.set = true;
+        memcpy(gTarget.bssid, WiFi.BSSID(i), 6);
+        strncpy(gTarget.ssid, WiFi.SSID(i).c_str(), 32); gTarget.ssid[32] = 0;
+        gTarget.channel = WiFi.channel(i);
+        gTarget.haveClient = false;
+        ui::toast("target set", 800);
+        break;
+      }
+      delay(10);
+    }
   }
   WiFi.scanDelete();
 }

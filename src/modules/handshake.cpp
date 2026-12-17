@@ -22,11 +22,16 @@
 #include "../config.h"
 #include <WiFi.h>
 #include <esp_wifi.h>
+#include "../gps.h"
+#include "../rtcclock.h"
+#include "../session.h"
 
 namespace mod {
 
 static portMUX_TYPE h_mux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t s_eapol = 0, s_pmkid = 0, s_beacons = 0;
+static volatile bool s_apEapol = false;   // EAPOL from AP (M1/M3) seen
+static volatile bool s_staEapol = false;  // EAPOL from STA (M2/M4) seen
 
 // frames to flush to pcap (filled in cb, drained in loop)
 struct Frame { uint16_t len; uint8_t data[512]; };
@@ -57,7 +62,13 @@ static void IRAM_ATTR hsniff(void* buf, wifi_promiscuous_pkt_type_t type) {
   } else if (ftype == 2) {                     // data: look for EAPOL (0x888E)
     for (int i = 24; i + 1 < len && i < 64; ++i) {
       if (pl[i] == 0x88 && pl[i + 1] == 0x8E) {
-        portENTER_CRITICAL_ISR(&h_mux); s_eapol++; portEXIT_CRITICAL_ISR(&h_mux);
+        bool fromDS = pl[1] & 0x02;   // AP -> STA (M1/M3)
+        bool toDS   = pl[1] & 0x01;   // STA -> AP (M2/M4)
+        portENTER_CRITICAL_ISR(&h_mux);
+        s_eapol++;
+        if (fromDS) s_apEapol = true;
+        if (toDS)   s_staEapol = true;
+        portEXIT_CRITICAL_ISR(&h_mux);
         // crude PMKID presence check: RSN PMKID KDE tag in key data
         for (int j = i; j + 3 < len; ++j)
           if (pl[j]==0x00 && pl[j+1]==0x0F && pl[j+2]==0xAC && pl[j+3]==0x04) {
@@ -116,26 +127,39 @@ static String macStr(const uint8_t* m) {
 }
 
 void handshakeCapture() {
-  // 1) pick a target AP via a fresh passive scan
-  ui::header("HS: select target");
-  WiFi.mode(WIFI_STA); WiFi.disconnect(true, true); delay(80);
-  int n = WiFi.scanNetworks(false, true);
-  if (n <= 0) { ui::toast("No APs", 1000); return; }
-  std::vector<String> items; items.reserve(n);
-  for (int i = 0; i < n; ++i)
-    items.push_back(String(WiFi.RSSI(i)) + " c" + WiFi.channel(i) + " " +
-                    (WiFi.SSID(i).length()? WiFi.SSID(i) : String("<hidden>")));
-  int sel = ui::menu("Target AP", items);
-  if (sel < 0) { WiFi.scanDelete(); return; }
+  uint8_t ch; String essid;
 
-  memcpy(s_targetBssid, WiFi.BSSID(sel), 6);
-  s_haveTarget = true;
-  uint8_t ch = WiFi.channel(sel);
-  String essid = WiFi.SSID(sel);
-  WiFi.scanDelete();
+  // Use the shared target from Scan if one is set and the operator accepts it;
+  // otherwise pick via a fresh passive scan.
+  if (gTarget.set && ui::confirm("Use target?",
+                                 gTarget.ssid[0] ? gTarget.ssid : "<hidden>",
+                                 "set from WiFi Scan")) {
+    memcpy(s_targetBssid, gTarget.bssid, 6);
+    s_haveTarget = true;
+    ch = gTarget.channel;
+    essid = String(gTarget.ssid);
+  } else {
+    ui::header("HS: select target");
+    WiFi.mode(WIFI_STA); WiFi.disconnect(true, true); delay(80);
+    int n = WiFi.scanNetworks(false, true);
+    if (n <= 0) { ui::toast("No APs", 1000); return; }
+    std::vector<String> items; items.reserve(n);
+    for (int i = 0; i < n; ++i)
+      items.push_back(String(WiFi.RSSI(i)) + " c" + WiFi.channel(i) + " " +
+                      (WiFi.SSID(i).length()? WiFi.SSID(i) : String("<hidden>")));
+    int sel = ui::menu("Target AP", items);
+    if (sel < 0) { WiFi.scanDelete(); return; }
+    memcpy(s_targetBssid, WiFi.BSSID(sel), 6);
+    s_haveTarget = true;
+    ch = WiFi.channel(sel);
+    essid = WiFi.SSID(sel);
+    WiFi.scanDelete();
+  }
 
   // 2) start capture on the target channel
   s_eapol = s_pmkid = s_beacons = 0; s_qh = s_qt = 0;
+  s_apEapol = s_staEapol = false;
+  gps::begin(); gps::update();
   esp_wifi_set_promiscuous(false);
   wifi_promiscuous_filter_t filt = {
     .filter_mask = WIFI_PROMIS_FILTER_MASK_MGMT | WIFI_PROMIS_FILTER_MASK_DATA };
@@ -146,6 +170,12 @@ void handshakeCapture() {
 
   String path = sdlog::uniquePath("handshake", "pcap");
   sdlog::pcapOpen(path);
+  String metaPath = path; metaPath.replace(".pcap", ".txt");
+  sdlog::appendLine(metaPath, "essid=" + essid);
+  sdlog::appendLine(metaPath, "bssid=" + macStr(s_targetBssid));
+  sdlog::appendLine(metaPath, "channel=" + String(ch));
+  sdlog::appendLine(metaPath, "started=" + clk::stamp());
+  sdlog::appendLine(metaPath, "gps=" + gps::csv());
 
   ui::LogPane pane("HS capture");
   pane.push("ESSID " + essid);
@@ -176,8 +206,10 @@ void handshakeCapture() {
     while (popFrame(f)) sdlog::pcapWrite(f.data, f.len);
 
     if (millis() - lastStat > 400) {
-      pane.status("eapol:" + String(s_eapol) + " pmkid:" + String(s_pmkid) +
-                  " bcn:" + String(s_beacons) + "  `=back");
+      const char* v = s_pmkid ? "PMKID!" :
+                      (s_apEapol && s_staEapol ? "4WAY!" : (s_eapol ? "partial" : "..."));
+      pane.status(String(v) + " e:" + s_eapol + " p:" + s_pmkid +
+                  " b:" + s_beacons + "  `=back");
       lastStat = millis();
     }
     delay(3);
@@ -185,8 +217,15 @@ void handshakeCapture() {
 
   esp_wifi_set_promiscuous(false);
   sdlog::pcapClose();
+  const char* verdict = s_pmkid ? "PMKID-crackable" :
+                        (s_apEapol && s_staEapol ? "4way-likely-crackable" :
+                         (s_eapol ? "partial-not-crackable" : "no-eapol"));
+  sdlog::appendLine(metaPath, String("ended=") + clk::stamp());
+  sdlog::appendLine(metaPath, String("eapol=") + s_eapol + " pmkid=" + s_pmkid);
+  sdlog::appendLine(metaPath, String("verdict=") + verdict);
+  session::bump("handshakes");
   s_haveTarget = false;
-  ui::toast("pcap saved", 900);
+  ui::toast(verdict, 1200);
 }
 
 }  // namespace mod

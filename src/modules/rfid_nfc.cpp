@@ -17,11 +17,15 @@
 #include "../ui.h"
 #include "../sdlog.h"
 #include "../config.h"
+#include "../rtcclock.h"
+#include "../session.h"
 #include <Wire.h>
 #include <SD.h>
 #include <array>
 #include <vector>
 #include <MFRC522_I2C.h>
+
+#define UID_LIB  LOG_ROOT "/uid_library.csv"
 
 namespace mod {
 
@@ -91,7 +95,7 @@ static bool pollCard() {
 // ----- read loop: show UID/SAK/type, log every distinct card ----------------
 static void readUid() {
   String path = sdlog::uniquePath("badges", "csv");
-  sdlog::appendLine(path, "time_ms,uid,sak,type");
+  sdlog::appendLine(path, "time,uid,sak,type");
   ui::LogPane pane("RFID2: read");
   pane.push("tap a card...");
   String last;
@@ -102,8 +106,9 @@ static void readUid() {
       if (uid != last) {
         last = uid;
         const char* t = classicType(mfrc.uid.sak);
-        sdlog::appendLine(path, String(millis()) + "," + uid + "," +
-                                hex(&mfrc.uid.sak, 1) + "," + t);
+        sdlog::appendLine(path, clk::stamp() + "," + uid + "," + hex(&mfrc.uid.sak, 1) + "," + t);
+        sdlog::appendLine(UID_LIB, uid + "," + t + "," + clk::stamp());   // persistent library
+        session::bump("badges");
         pane.push(uid + " " + t);
       }
       mfrc.PICC_HaltA();
@@ -111,6 +116,44 @@ static void readUid() {
     }
     delay(80);
   }
+}
+
+// Library of previously captured UIDs; pick one and clone it to a magic card.
+static void uidLibrary() {
+  if (!sdlog::begin() || !SD.exists(UID_LIB)) { ui::toast("library empty", 900); return; }
+  std::vector<String> uids, labels;
+  File f = SD.open(UID_LIB, FILE_READ);
+  while (f && f.available() && uids.size() < 64) {
+    String line = f.readStringUntil('\n'); line.trim();
+    if (line.isEmpty()) continue;
+    int c1 = line.indexOf(',');
+    String uid = c1 < 0 ? line : line.substring(0, c1);
+    uids.push_back(uid);
+    labels.push_back(uid + "  " + (c1 < 0 ? "" : line.substring(c1 + 1, line.indexOf(',', c1 + 1))));
+  }
+  if (f) f.close();
+  if (uids.empty()) { ui::toast("library empty", 900); return; }
+
+  std::vector<String> menu = labels; menu.push_back("Back");
+  int s = ui::menu("UID library", menu);
+  if (s < 0 || s >= (int)uids.size()) return;
+  if (!gFlags.allowActive) { ui::confirm("Blocked","Enable Active TX","in Settings (RoE)."); return; }
+  String uid = uids[s];
+  if (uid.length() != 8) { ui::toast("need 4-byte UID", 1000); return; }
+  if (!ui::confirm("Clone to magic?", uid.c_str(), "gen1a card required")) return;
+
+  uint8_t b0[16] = {0};
+  for (int i = 0; i < 4; ++i) b0[i] = strtol(uid.substring(i*2, i*2+2).c_str(), nullptr, 16);
+  b0[4] = b0[0]^b0[1]^b0[2]^b0[3]; b0[5] = 0x08; b0[6] = 0x04; b0[7] = 0x00;
+  ui::toast("tap magic card", 400);
+  uint32_t t0 = millis();
+  while (!pollCard()) { if (millis()-t0>8000){ui::toast("no card",900);return;} delay(60); }
+  MFRC522_I2C::MIFARE_Key key; memcpy(key.keyByte, keyAt(0), 6);
+  bool ok = false;
+  if (mfrc.PCD_Authenticate(MFRC522_I2C::PICC_CMD_MF_AUTH_KEY_A, 0, &key, &mfrc.uid) == 0)
+    ok = (mfrc.MIFARE_Write(0, b0, 16) == 0);
+  mfrc.PICC_HaltA(); mfrc.PCD_StopCrypto1();
+  ui::toast(ok ? "clone OK" : "clone FAIL (gen1a?)", 1200);
 }
 
 // ----- full Mifare Classic sector dump with key dictionary ------------------
@@ -287,6 +330,61 @@ static void cloneFull() {
   while (!wp.pumpExit()) delay(20);
 }
 
+// Exhaustive dictionary key recovery across all sectors (A & B), with a
+// per-sector key map and an offline hand-off file for sectors the dictionary
+// can't open.
+//
+// NOTE: a true on-device crypto1 *nested/darkside* crack is not implemented —
+// the RFID2's high-level library doesn't expose the raw nonce transceive those
+// attacks need. This recovers every dictionary/default key (what most access
+// badges actually use) and records the unknown sectors for an offline attack
+// (Proxmark/mfoc/mfkey) or a hardware sniffer.
+void mifareRecover() {
+  Wire.begin(PORTA_SDA, PORTA_SCL);
+  mfrc.PCD_Init();
+  loadKeys();
+  ui::toast("tap & hold card", 400);
+  uint32_t t0 = millis();
+  while (!pollCard()) { if (ui::readKey() == KEY_BACK) return; if (millis()-t0>8000){ui::toast("no card",900);return;} delay(60); }
+
+  String uid = hex(mfrc.uid.uidByte, mfrc.uid.size);
+  int sectors = (mfrc.uid.sak == 0x18) ? 40 : 16;
+  String path = sdlog::uniquePath("recover", "txt");
+  sdlog::appendLine(path, "UID " + uid + "  " + classicType(mfrc.uid.sak));
+  sdlog::appendLine(path, "sector,keyA,keyB");
+
+  ui::LogPane pane("Key recovery");
+  int known = 0, unknown = 0; String unknownList;
+  for (int s = 0; s < sectors; ++s) {
+    int first = (s < 32) ? s * 4 : 128 + (s - 32) * 16;
+    int nBlk  = (s < 32) ? 4 : 16;
+    int trailer = first + nBlk - 1;
+    String kA = "?", kB = "?";
+    for (int k = 0; k < keyCount(); ++k) {
+      MFRC522_I2C::MIFARE_Key key; memcpy(key.keyByte, keyAt(k), 6);
+      if (kA == "?" && mfrc.PCD_Authenticate(MFRC522_I2C::PICC_CMD_MF_AUTH_KEY_A, trailer, &key, &mfrc.uid) == 0)
+        kA = hex(keyAt(k), 6);
+      mfrc.PCD_StopCrypto1(); if (!pollCard()) { s = sectors; break; }
+      if (kB == "?" && mfrc.PCD_Authenticate(MFRC522_I2C::PICC_CMD_MF_AUTH_KEY_B, trailer, &key, &mfrc.uid) == 0)
+        kB = hex(keyAt(k), 6);
+      mfrc.PCD_StopCrypto1(); if (!pollCard()) { s = sectors; break; }
+      if (kA != "?" && kB != "?") break;
+    }
+    sdlog::appendLine(path, String(s) + "," + kA + "," + kB);
+    if (kA != "?" || kB != "?") known++; else { unknown++; unknownList += String(s) + " "; }
+    pane.status("sec " + String(s + 1) + "/" + sectors + " known:" + String(known));
+  }
+  mfrc.PICC_HaltA(); mfrc.PCD_StopCrypto1();
+  if (unknown) {
+    sdlog::appendLine(path, "unknown_sectors=" + unknownList);
+    sdlog::appendLine(path, "note=unknown sectors need an offline crypto1 attack (Proxmark/mfoc)");
+  }
+  session::bump("recover_cards");
+  pane.push("recovered " + String(known) + "/" + String(sectors) + " sectors");
+  pane.push(unknown ? (String(unknown) + " need offline attack") : "all keys found");
+  while (!pane.pumpExit()) delay(20);
+}
+
 static void rfid2Menu() {
   Wire.begin(PORTA_SDA, PORTA_SCL);
   mfrc.PCD_Init();
@@ -295,7 +393,7 @@ static void rfid2Menu() {
     int s = ui::menu("Unit RFID2 (WS1850S)", {
       "Read UID (loop)", "Dump Mifare Classic",
       "Write block (gated)", "Clone UID only (gated)",
-      "Clone FULL 1K (gated)",
+      "Clone FULL 1K (gated)", "UID library (gated)",
       String("Keys loaded: ") + keyCount(), "Back" });
     switch (s) {
       case 0: readUid();     break;
@@ -303,7 +401,8 @@ static void rfid2Menu() {
       case 2: writeBlock();  break;
       case 3: cloneUid();    break;
       case 4: cloneFull();   break;
-      case 5: loadKeys(); ui::toast(("keys: " + String(keyCount())).c_str(), 800); break;
+      case 5: uidLibrary();  break;
+      case 6: loadKeys(); ui::toast(("keys: " + String(keyCount())).c_str(), 800); break;
       default: return;
     }
   }

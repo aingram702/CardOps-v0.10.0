@@ -1,20 +1,24 @@
 // =============================================================================
-//  CardOps - streamlined red-team assessment firmware for M5Stack Cardputer Adv
+//  CardOps - streamlined red-team assessment firmware for M5Stack Cardputer-Adv
 //
-//  AUTHORIZED USE ONLY. This tool is for penetration tests conducted under a
-//  signed rules-of-engagement document, or for CTF/lab exercises you own.
-//  Active-transmit features (deauth) and the captive portal are OFF by default
-//  and must be enabled per-session in Settings.
+//  AUTHORIZED USE ONLY. Penetration tests under a signed RoE, or CTF/lab systems
+//  you own. Active transmit (deauth/LoRa TX), the captive portal, card writes,
+//  and HID injection are OFF by default and gated in Settings / per-action.
 // =============================================================================
 #include <Arduino.h>
 #include <M5Cardputer.h>
+#include <vector>
 #include "config.h"
 #include "ui.h"
 #include "sdlog.h"
 #include "prefs.h"
+#include "appcfg.h"
+#include "session.h"
+#include "rtcclock.h"
 #include "modules/modules.h"
 
-RuntimeFlags gFlags;   // defined once here (declared extern in config.h)
+RuntimeFlags gFlags;    // defined once (declared extern in config.h)
+WifiTarget   gTarget;   // shared target hand-off
 
 static void splash() {
   auto& d = M5Cardputer.Display;
@@ -32,56 +36,106 @@ static void splash() {
 
 void setup() {
   auto cfg = M5.config();
-  M5Cardputer.begin(cfg, true);     // true = enable keyboard
+  M5Cardputer.begin(cfg, true);
 
-  // Serial heartbeat (USB-CDC) so `pio device monitor` shows boot progress.
   Serial.begin(115200);
   delay(200);
   Serial.println("\n[CardOps] boot v" CARDOPS_VERSION);
 
-  prefs::load();   // restore engagement rails / channel / brightness from NVS
+  prefs::load();        // NVS first
+  appcfg::load();       // /cardops/cardops.ini overrides NVS
 
-  // Force the panel on: rotation, saved backlight, cleared framebuffer. If the
-  // screen stays black after this, the display/power path is the problem, not
-  // the app logic.
   M5Cardputer.Display.setRotation(1);
   M5Cardputer.Display.setBrightness(gFlags.brightness);
-  M5Cardputer.Display.fillScreen(0x07E0);      // green: 1-frame "display alive" flash
+  M5Cardputer.Display.fillScreen(0x07E0);
   delay(150);
-  M5Cardputer.Display.fillScreen(0x0000);      // black
+  M5Cardputer.Display.fillScreen(0x0000);
   Serial.println("[CardOps] display up");
 
   ui::begin();
   splash();
-  Serial.println("[CardOps] entering menu");
+  session::begin();
 
   if (sdlog::begin()) {
-    // stamp a session marker so every artifact traces back to an engagement
     String p = sdlog::uniquePath("session", "txt");
     sdlog::appendLine(p, String("CardOps v") + CARDOPS_VERSION);
-    sdlog::appendLine(p, String("operator=") + CARDOPS_OPERATOR);
-    sdlog::appendLine(p, String("engagement=") + CARDOPS_ENGAGEMENT);
-    sdlog::appendLine(p, String("boot_millis=") + millis());
+    sdlog::appendLine(p, String("operator=")   + gCfg.op);
+    sdlog::appendLine(p, String("engagement=") + gCfg.engagement);
+    sdlog::appendLine(p, String("boot=")        + clk::stamp());
+  }
+  Serial.println("[CardOps] entering menu");
+}
+
+// Generic scrolling menu that dispatches to module fns; returns on Back.
+static void runMenu(const char* title, std::vector<String> labels,
+                    std::vector<void (*)()> fns) {
+  for (;;) {
+    std::vector<String> m = labels; m.push_back("Back");
+    int sel = ui::menu(title, m);
+    if (sel < 0 || sel >= (int)fns.size()) return;
+    fns[sel]();
+    session::flush();   // keep summary.txt current after each module
+  }
+}
+
+// Low-battery guard: dim + warn once when we cross below threshold on battery.
+static void powerWatch() {
+  static bool warned = false;
+  int b = M5.Power.getBatteryLevel();
+  bool chg = M5.Power.isCharging();
+  if (b >= 0 && b < 15 && !chg) {
+    if (!warned) {
+      M5Cardputer.Display.setBrightness(60);
+      ui::toast("LOW BATTERY", 1200);
+      warned = true;
+    }
+  } else if (b >= 25 || chg) {
+    if (warned) M5Cardputer.Display.setBrightness(gFlags.brightness);
+    warned = false;
   }
 }
 
 void loop() {
-  std::vector<String>       labels = {
-    "WiFi Scan (passive)", "Recon / probe sniff", "Wardrive (+GPS)",
-    "Handshake capture",   "Packet capture",      "Port scan",
-    "Captive portal",      "RFID / NFC",          "LoRa (SX1262)",
-    "WIDS (deauth watch)", "Loot browser" };
-  std::vector<void (*)()>   fns = {
-    mod::wifiScan, mod::wifiRecon, mod::wardrive, mod::handshakeCapture,
-    mod::pktMon,   mod::portScan,  mod::evilPortal, mod::rfidNfc,
-    mod::loraRecon, mod::wids,     mod::loot };
+  powerWatch();
 
+  std::vector<String>     cats = {
+    "WiFi", "Network", "RF / Sub-GHz", "NFC / RFID", "Bluetooth LE",
 #ifdef CARDOPS_BADUSB
-  labels.push_back("BadUSB (HID)");  fns.push_back(mod::badusb);
+    "USB / HID",
 #endif
-  labels.push_back("Settings / RoE"); fns.push_back(mod::settings);
-  labels.push_back("System info");    fns.push_back(mod::sysInfo);
+    "System" };
 
-  int sel = ui::menu("CardOps", labels);
-  if (sel >= 0 && sel < (int)fns.size()) fns[sel]();   // -1 (Back): just redraw
+  int c = ui::menu("CardOps", cats);
+  switch (c) {
+    case 0: runMenu("WiFi",
+              {"Scan (passive)","Recon / probe","Wardrive (+GPS)","Handshake capture",
+               "Packet capture","WIDS deauth watch","Assoc map"},
+              {mod::wifiScan, mod::wifiRecon, mod::wardrive, mod::handshakeCapture,
+               mod::pktMon, mod::wids, mod::assocMap}); break;
+    case 1: runMenu("Network",
+              {"Host discovery","Port scan","Service banners","DHCP / gateway","mDNS/SSDP/NBNS"},
+              {mod::hostDiscovery, mod::portScan, mod::serviceBanners, mod::dhcpRecon, mod::mdnsEnum}); break;
+    case 2: runMenu("RF / Sub-GHz",
+              {"LoRa sweep/sniff","LoRaWAN sniffer","Meshtastic sniff"},
+              {mod::loraRecon, mod::loraWan, mod::meshSniff}); break;
+    case 3: runMenu("NFC / RFID",
+              {"RFID / NFC","Mifare key recovery"},
+              {mod::rfidNfc, mod::mifareRecover}); break;
+    case 4: runMenu("Bluetooth LE",
+              {"BLE scan","GATT enum","BLE-HID (gated)"},
+              {mod::bleScan, mod::bleGatt, mod::bleHid}); break;
+#ifdef CARDOPS_BADUSB
+    case 5: runMenu("USB / HID",
+              {"BadUSB payloads","Mass-storage exfil"},
+              {mod::badusb, mod::mscExfil}); break;
+    case 6: runMenu("System",
+              {"Loot browser","Captive portal","Settings / RoE","Set clock","System info"},
+              {mod::loot, mod::evilPortal, mod::settings, mod::setClock, mod::sysInfo}); break;
+#else
+    case 5: runMenu("System",
+              {"Loot browser","Captive portal","Settings / RoE","Set clock","System info"},
+              {mod::loot, mod::evilPortal, mod::settings, mod::setClock, mod::sysInfo}); break;
+#endif
+    default: break;
+  }
 }

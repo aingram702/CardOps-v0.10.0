@@ -41,8 +41,9 @@ static bool pop(PFrame& out) {
 }
 
 void pktMon() {
-  String cs = ui::textInput("Channel 1-13", gFlags.fixedChannel ? String(gFlags.fixedChannel) : String("1"));
-  int ch = cs.isEmpty() ? 1 : constrain(cs.toInt(), 1, 13);
+  uint8_t def = gTarget.set ? gTarget.channel : (gFlags.fixedChannel ? gFlags.fixedChannel : 1);
+  String cs = ui::textInput("Channel 1-13", String(def));
+  int ch = cs.isEmpty() ? def : constrain(cs.toInt(), 1, 13);
 
   s_qh = s_qt = 0; s_seen = s_dropped = 0;
   WiFi.mode(WIFI_STA);

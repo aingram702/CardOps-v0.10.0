@@ -29,13 +29,15 @@ WiFi recon · WPA audit · captive-portal SE · RFID/NFC · LoRa · WIDS · BadU
 
 | Area | Modules |
 |------|---------|
-| **WiFi** | AP scan (sorted, evil-twin flag, OUI, GPS-tagged) · probe/presence recon · wardrive (WiGLE CSV) · WPA handshake/PMKID capture · general packet→pcap · WIDS deauth watch |
-| **Network** | TCP connect port scan of a joined WLAN |
+| **WiFi** | AP scan (sorted, evil-twin flag, OUI, GPS-tagged, target hand-off) · probe/presence recon · wardrive (WiGLE CSV) · WPA handshake/PMKID capture with crackability verdict · general packet→pcap · WIDS deauth watch · client↔AP assoc map |
+| **Network** | subnet host discovery · TCP port scan · service banner grab · DHCP/gateway recon · mDNS/SSDP/NBNS enumeration |
+| **RF / Sub-GHz** | Cap LoRa-1262 (SX1262): RSSI sweep, packet sniff, gated TX · LoRaWAN field-decode sniffer · Meshtastic preset sniffer |
+| **NFC/RFID** | Unit RFID2: UID read, Mifare dump, write, UID + full 1K clone, UID library, dictionary key recovery · NFC Universal Unit (ST25R3916) read + emulate *(opt-in)* |
+| **Bluetooth LE** | device scanner · GATT enumeration · BLE-HID wireless keystrokes *(gated)* |
+| **USB** | BadUSB/DuckyScript (extended) · USB mass-storage exfil *(opt-in build)* |
 | **Social eng.** | Captive portal with operator pretext pages → credential capture |
-| **RFID/NFC** | Unit RFID2 (WS1850S): UID read, Mifare Classic dump, block write, UID + full 1K clone · NFC Universal Unit (ST25R3916): read + emulate *(opt-in)* |
-| **Sub-GHz** | Cap LoRa-1262 (SX1262): RSSI sweep, packet sniff, gated TX probe |
-| **USB** | BadUSB / DuckyScript HID injection *(opt-in build)* |
-| **Workflow** | On-device loot browser · persistent settings · battery/status bar · SD logging with engagement stamp |
+| **Workflow** | categorized menu · loot browser (text/hex/flag) · GPS-tagged ISO timestamps · software clock · `cardops.ini` config · session summary · JSON export · persistent settings · battery/status bar · low-battery auto-dim |
+| **Companion** | `tools/cardops2report.py` — turn an SD capture folder into a Markdown/JSON report |
 
 Full details and step-by-step usage: **[docs/MANUAL.md](docs/MANUAL.md)**.
 
@@ -90,10 +92,38 @@ pio run -e cardputer_adv_badusb -t upload   # TinyUSB; adds the HID menu
 /cardops/
 ├── <capture>_*.csv / *.pcap / *.txt   # auto-named per run
 ├── session_*.txt                      # engagement stamp written at boot
+├── summary.txt                        # rolling session roll-up
+├── findings.txt                       # operator-flagged captures
+├── uid_library.csv                    # captured RFID UIDs (replayable)
+├── cardops.ini      (optional)        # runtime config (operator/rails/LoRa)
 ├── keys.txt         (optional)        # extra Mifare keys, one 12-hex per line
 ├── oui.txt          (optional)        # "AABBCC Vendor" lines for scan detail
 ├── portal/*.html    (optional)        # captive-portal pretext pages
-└── payloads/*.txt   (optional)        # BadUSB DuckyScript (badusb build)
+├── payloads/*.txt   (optional)        # BadUSB DuckyScript (badusb build)
+└── exfil.img        (generated)       # USB mass-storage image (badusb build)
+```
+
+### Companion report tool
+
+```bash
+python3 tools/cardops2report.py /path/to/SD/cardops -o report.md   # Markdown
+python3 tools/cardops2report.py /path/to/SD/cardops --json         # JSON
+```
+Pure stdlib; summarizes APs, evil-twins, hosts/services, handshakes and their
+crackability, recovered RFID keys, portal creds, BLE/LoRa, and flagged findings.
+
+### Optional `cardops.ini`
+
+```ini
+operator   = you
+engagement = ACME-2026-001
+active     = false     ; master Active-TX rail
+portal     = false
+json       = true      ; also write .jsonl captures
+channel    = 0         ; 0 = hop, 1..13 = lock
+brightness = 180
+lora_freq  = 868.1
+lora_sf    = 7
 ```
 
 ## Repository layout

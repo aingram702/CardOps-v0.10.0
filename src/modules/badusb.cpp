@@ -24,6 +24,7 @@
 #include "../ui.h"
 #include "../sdlog.h"
 #include <SD.h>
+#include <esp_random.h>
 #include "USB.h"
 #include "USBHIDKeyboard.h"
 
@@ -90,7 +91,13 @@ static void runPayload(const String& path) {
   ui::LogPane pane("Running payload");
   pane.push(path.substring(path.lastIndexOf('/') + 1));
   uint32_t defDelay = 0;
-  String lastCmd;   // for REPEAT
+  uint32_t keyDelay = 0;   // per-character delay for STRING (0 = fast print)
+  String lastCmd;          // for REPEAT
+
+  auto typeStr = [&](const String& s) {
+    if (keyDelay == 0) { Keyboard.print(s); return; }
+    for (size_t i = 0; i < s.length(); ++i) { Keyboard.print(s[i]); delay(keyDelay); }
+  };
 
   auto exec = [&](String line) {
     line.trim();
@@ -102,8 +109,27 @@ static void runPayload(const String& path) {
 
     if (CU == "DELAY")                        { delay((uint32_t)arg.toInt()); }
     else if (CU == "DEFAULTDELAY" || CU == "DEFAULT_DELAY") { defDelay = arg.toInt(); }
-    else if (CU == "STRING")                  { Keyboard.print(arg); }
-    else if (CU == "STRINGLN")                { Keyboard.print(arg); Keyboard.write(KEY_RETURN); }
+    else if (CU == "KEYDELAY" || CU == "STRING_DELAY")      { keyDelay = arg.toInt(); }
+    else if (CU == "DELAY_RANDOM") {               // DELAY_RANDOM min max
+      int s2 = arg.indexOf(' ');
+      long lo = arg.substring(0, s2 < 0 ? arg.length() : s2).toInt();
+      long hi = s2 < 0 ? lo : arg.substring(s2 + 1).toInt();
+      if (hi < lo) hi = lo;
+      delay(lo + (esp_random() % (uint32_t)(hi - lo + 1)));
+    }
+    else if (CU == "STRING")                  { typeStr(arg); }
+    else if (CU == "STRINGLN")                { typeStr(arg); Keyboard.write(KEY_RETURN); }
+    else if (CU == "HOLD") {                   // press modifiers/keys, no release
+      int st = 0;
+      while (st < (int)arg.length()) {
+        int s2 = arg.indexOf(' ', st);
+        String tok = (s2 < 0) ? arg.substring(st) : arg.substring(st, s2);
+        tok.trim();
+        if (tok.length()) { uint8_t k = keyFor(tok); if (!k && tok.length() == 1) k = (uint8_t)tok[0]; if (k) Keyboard.press(k); }
+        if (s2 < 0) break; st = s2 + 1;
+      }
+    }
+    else if (CU == "RELEASE")                 { Keyboard.releaseAll(); }
     else                                      { pressCombo(line); }
     if (defDelay) delay(defDelay);
   };

@@ -51,6 +51,23 @@ bool appendLine(const String& path, const String& line) {
   return true;
 }
 
+String jsonSibling(const String& csvPath) {
+  int dot = csvPath.lastIndexOf('.');
+  return (dot < 0 ? csvPath : csvPath.substring(0, dot)) + ".jsonl";
+}
+
+String jesc(const String& s) {
+  String o; o.reserve(s.length() + 4);
+  for (size_t i = 0; i < s.length(); ++i) {
+    char c = s[i];
+    if (c == '"' || c == '\\') { o += '\\'; o += c; }
+    else if (c == '\n') o += "\\n";
+    else if (c == '\r') {}
+    else o += c;
+  }
+  return o;
+}
+
 // ----------------------------- pcap -----------------------------------------
 #pragma pack(push, 1)
 struct PcapGlobalHdr {

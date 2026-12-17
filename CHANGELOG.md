@@ -4,6 +4,34 @@ All notable changes to CardOps. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are the firmware
 `CARDOPS_VERSION` string.
 
+## [0.6.0] — 2026-12-17
+### Added — WiFi/Network
+- **Target hand-off** — set a target in Scan (`t`), reused by Handshake and
+  Packet capture.
+- **Assoc map** — passive client↔AP association mapping.
+- **Handshake quality indicator** — tracks M1/M2 (ToDS/FromDS) + PMKID and writes
+  a crackability verdict to a `.txt` sidecar.
+- **Network recon** — subnet host discovery (ICMP), service banner grab,
+  DHCP/gateway/DNS recon + captive-portal detection, mDNS/SSDP/NBNS enumeration.
+### Added — RF / NFC / BLE / USB
+- **LoRaWAN sniffer** (MHDR/DevAddr/FCnt field decode) and **Meshtastic** preset
+  sniffer (SF11/BW250, sync 0x2B).
+- **RFID UID/dump library** (`uid_library.csv`, replay-clone) and **Mifare key
+  recovery** (dictionary recovery + per-sector key map + offline hand-off).
+- **BLE suite** (NimBLE): device scanner, GATT enumeration, BLE-HID keyboard
+  (gated, `CARDOPS_WITH_BLE_HID`).
+- **Extended DuckyScript** (`KEYDELAY`, `DELAY_RANDOM`, `HOLD`/`RELEASE`) and
+  **USB mass-storage exfil** target (FAT image on SD; badusb build).
+### Added — workflow
+- **Main-menu categories** (WiFi / Network / RF / NFC / BLE / USB / System).
+- **GPS-tagging + ISO timestamps** across capture logs; GPS seeds a software
+  **clock** (or set manually).
+- **cardops.ini** runtime config (operator/engagement/rails/LoRa defaults).
+- **Session summary** (`summary.txt`) + **JSON export** (`.jsonl` siblings).
+- **Loot browser**: hex viewer + finding flags (`findings.txt`).
+- **Low-battery** warning + auto-dim.
+- **`tools/cardops2report.py`** — host-side SD → Markdown/JSON report.
+
 ## [0.5.0] — 2026-12-17
 ### Added
 - **Loot browser** — on-device SD browser: enter folders, view CSV/text captures

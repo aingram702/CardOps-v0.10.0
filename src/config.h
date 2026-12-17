@@ -52,6 +52,16 @@
 #define CARDOPS_WITH_ST25R3916  0
 #endif
 
+// BLE suite (NimBLE). If NimBLE causes build trouble, set CARDOPS_WITH_BLE 0 for
+// a clean build without the Bluetooth menu. BLE-HID (keyboard) is version-
+// sensitive; disable it alone with CARDOPS_WITH_BLE_HID 0 if it won't compile.
+#ifndef CARDOPS_WITH_BLE
+#define CARDOPS_WITH_BLE      1
+#endif
+#ifndef CARDOPS_WITH_BLE_HID
+#define CARDOPS_WITH_BLE_HID  1
+#endif
+
 // ---- SD / logging ----------------------------------------------------------
 #define SD_CS_PIN      12   // Cardputer microSD chip-select (SPI)
 #define SD_SCK_PIN     40
@@ -85,8 +95,21 @@ struct RuntimeFlags {
   bool allowPortal = CARDOPS_ALLOW_PORTAL;
   uint8_t fixedChannel = 0;   // 0 = hop, 1..14 = lock
   uint8_t brightness   = 180; // display backlight 0..255
+  bool jsonExport = false;    // write .jsonl alongside .csv when set
 };
 extern RuntimeFlags gFlags;
+
+// Shared WiFi target, set from Scan/Recon and consumed by Handshake/Portal/
+// Packet capture. Valid when `set` is true.
+struct WifiTarget {
+  bool    set = false;
+  uint8_t bssid[6] = {0};
+  char    ssid[33] = {0};
+  uint8_t channel = 0;
+  uint8_t client[6] = {0};    // optional associated STA (0 = none/broadcast)
+  bool    haveClient = false;
+};
+extern WifiTarget gTarget;
 
 // Optional SD file of extra Mifare keys (one 12-hex-char key per line), merged
 // with the built-in dictionary at dump time.

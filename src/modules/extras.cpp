@@ -10,6 +10,7 @@
 #include <M5Cardputer.h>
 #include "../prefs.h"
 #include "../gps.h"
+#include "../rtcclock.h"
 
 namespace mod {
 
@@ -89,6 +90,17 @@ void settings() {
     }
     prefs::save();   // persist every change
   }
+}
+
+// ---------------------------------------------------------------------------
+//  Manual UTC clock set (GPS sets it automatically when a Cap has a fix).
+// ---------------------------------------------------------------------------
+void setClock() {
+  String s = ui::textInput("UTC YYYYMMDDhhmmss", "");
+  if (s.length() < 14) { ui::toast("need 14 digits", 1000); return; }
+  clk::setUTC(s.substring(0,4).toInt(), s.substring(4,6).toInt(), s.substring(6,8).toInt(),
+              s.substring(8,10).toInt(), s.substring(10,12).toInt(), s.substring(12,14).toInt());
+  ui::toast(clk::stamp().c_str(), 1500);
 }
 
 // ---------------------------------------------------------------------------
