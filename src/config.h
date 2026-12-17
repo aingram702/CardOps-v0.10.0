@@ -1,0 +1,93 @@
+// =============================================================================
+//  config.h - compile-time configuration & engagement safety rails
+// =============================================================================
+#pragma once
+#include <Arduino.h>
+
+// ---- Display geometry (Cardputer Adv / v1.1 share the ST7789V2 240x135) ----
+#define SCR_W 240
+#define SCR_H 135
+
+// ---- Cardputer keyboard navigation map -------------------------------------
+// The Cardputer has no dedicated arrow keys; these are the keys silk-screened
+// with arrow glyphs. Enter = OK, backtick (`) = Back/Esc.
+#define KEY_UP     ';'
+#define KEY_DOWN   '.'
+#define KEY_LEFT   ','
+#define KEY_RIGHT  '/'
+#define KEY_BACK   '`'
+
+// ---- Port A (Grove) I2C: RFID2 / NFC Universal Unit ------------------------
+// Cardputer Grove Port A: SDA=G2, SCL=G1.
+#define PORTA_SDA      2
+#define PORTA_SCL      1
+#define RFID2_ADDR     0x28    // WS1850S (MFRC522-compatible)
+#define NFC_UNIV_ADDR  0x50    // ST25R3916 (NFC Universal Unit / Unit NFC U216)
+
+// ---- Cap LoRa-1262 (SX1262) on the Cardputer-Adv Cap connector -------------
+#define LORA_SCK       40
+#define LORA_MISO      39
+#define LORA_MOSI      14
+#define LORA_NSS        5
+#define LORA_IRQ        4      // DIO1
+#define LORA_RST        3
+#define LORA_BUSY       6
+// Antenna-switch IO expander (PI4IOE5V6408) on the Cap's own I2C bus
+#define LORA_IOE_SDA    8
+#define LORA_IOE_SCL    9
+#define LORA_IOE_ADDR  0x43
+#define LORA_GPS_RX    15      // GNSS UART (shared with wardrive GPS)
+#define LORA_GPS_TX    13
+// Default LoRa radio params (EU868 / US915-ish defaults; set per region/RoE)
+#define LORA_DEF_FREQ   868.0f
+#define LORA_DEF_BW     125.0f
+#define LORA_DEF_SF     7
+#define LORA_DEF_CR     5
+
+// Build the ST25R3916 (NFC Universal Unit) backend. OFF by default so the first
+// build is clean with just RadioLib + MFRC522_I2C. To enable: set this to 1 AND
+// uncomment the m5stack/M5Unit-NFC line in platformio.ini, then verify the
+// read/emulate calls in nfc_st25.cpp against your installed M5Unit-NFC version.
+#ifndef CARDOPS_WITH_ST25R3916
+#define CARDOPS_WITH_ST25R3916  0
+#endif
+
+// ---- SD / logging ----------------------------------------------------------
+#define SD_CS_PIN      12   // Cardputer microSD chip-select (SPI)
+#define SD_SCK_PIN     40
+#define SD_MISO_PIN    39
+#define SD_MOSI_PIN    14
+#define LOG_ROOT       "/cardops"
+
+// ---- ENGAGEMENT RAILS ------------------------------------------------------
+//  These are intentional friction, not security. They keep an authorized tool
+//  from firing active/disruptive transmissions by accident. Set in the on-device
+//  Settings menu or override here before building.
+//
+//  CARDOPS_ALLOW_ACTIVE  - master switch for anything that transmits frames
+//                          (deauth used for handshake capture). OFF by default.
+//  CARDOPS_ALLOW_PORTAL  - master switch for the captive-portal credential
+//                          capture (authorized social-engineering only).
+#ifndef CARDOPS_ALLOW_ACTIVE
+#define CARDOPS_ALLOW_ACTIVE   0
+#endif
+#ifndef CARDOPS_ALLOW_PORTAL
+#define CARDOPS_ALLOW_PORTAL   0
+#endif
+
+// Operator/engagement tag stamped into every log file header.
+#define CARDOPS_OPERATOR  "operator"
+#define CARDOPS_ENGAGEMENT "UNSET-ROE"
+
+// Runtime-mutable mirrors of the rails (toggled from Settings menu).
+struct RuntimeFlags {
+  bool allowActive = CARDOPS_ALLOW_ACTIVE;
+  bool allowPortal = CARDOPS_ALLOW_PORTAL;
+  uint8_t fixedChannel = 0;   // 0 = hop, 1..14 = lock
+  uint8_t brightness   = 180; // display backlight 0..255
+};
+extern RuntimeFlags gFlags;
+
+// Optional SD file of extra Mifare keys (one 12-hex-char key per line), merged
+// with the built-in dictionary at dump time.
+#define KEYS_FILE  LOG_ROOT "/keys.txt"

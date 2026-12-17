@@ -1,0 +1,32 @@
+{
+  "// note": "FALLBACK for the plain Microsoft C/C++ extension on Linux. Prefer letting the PlatformIO IDE extension generate this (it does so on build). Requires `pio run` to have downloaded the core + libs first.",
+  "configurations": [
+    {
+      "name": "PlatformIO-ESP32S3",
+      "includePath": [
+        "${workspaceFolder}/src",
+        "${workspaceFolder}/.pio/libdeps/cardputer_adv/**",
+        "${env:HOME}/.platformio/packages/framework-arduinoespressif32/cores/esp32",
+        "${env:HOME}/.platformio/packages/framework-arduinoespressif32/variants/**",
+        "${env:HOME}/.platformio/packages/framework-arduinoespressif32/libraries/**",
+        "${env:HOME}/.platformio/packages/framework-arduinoespressif32/tools/sdk/esp32s3/include/**",
+        "${env:HOME}/.platformio/packages/toolchain-xtensa-esp32s3/**"
+      ],
+      "defines": [
+        "ESP32",
+        "ESP32S3",
+        "ARDUINO=10812",
+        "ARDUINO_USB_CDC_ON_BOOT=1",
+        "ARDUINO_USB_MODE=1",
+        "CARDOPS_BOARD_ADV",
+        "CORE_DEBUG_LEVEL=1",
+        "CARDOPS_VERSION=\"0.3.0\""
+      ],
+      "compilerPath": "${env:HOME}/.platformio/packages/toolchain-xtensa-esp32s3/bin/xtensa-esp32s3-elf-gcc",
+      "cStandard": "gnu17",
+      "cppStandard": "gnu++17",
+      "intelliSenseMode": "gcc-x64"
+    }
+  ],
+  "version": 4
+}

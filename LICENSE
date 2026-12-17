@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 aingram702
+Copyright (c) 2026 CardOps contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +19,9 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+----------------------------------------------------------------------------
+NOTE: CardOps is original code and is not derived from Bruce. Bruce and its
+assets are licensed AGPL-3.0; none are included here. Third-party libraries
+pulled at build time keep their own licenses (RadioLib MIT, MFRC522_I2C,
+M5Unit-NFC, M5Unified/M5GFX/M5Cardputer, ArduinoJson).

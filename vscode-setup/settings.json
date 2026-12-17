@@ -1,0 +1,9 @@
+{
+  "// note": "Let PlatformIO drive IntelliSense; it regenerates c_cpp_properties.json on build.",
+  "C_Cpp.default.configurationProvider": "platformio.platformio-ide",
+  "C_Cpp.intelliSenseEngine": "default",
+  "files.associations": {
+    "*.h": "cpp",
+    "*.hpp": "cpp"
+  }
+}
