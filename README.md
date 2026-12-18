@@ -29,14 +29,14 @@ WiFi recon · WPA audit · captive-portal SE · RFID/NFC · LoRa · WIDS · BadU
 
 | Area | Modules |
 |------|---------|
-| **WiFi** | AP scan (sorted, evil-twin flag, OUI, GPS-tagged, target hand-off) · probe/presence recon · wardrive (WiGLE CSV) · WPA handshake/PMKID capture with crackability verdict · general packet→pcap · WIDS deauth watch · client↔AP assoc map |
-| **Network** | subnet host discovery · TCP port scan · service banner grab · DHCP/gateway recon · mDNS/SSDP/NBNS enumeration |
-| **RF / Sub-GHz** | Cap LoRa-1262 (SX1262): RSSI sweep, packet sniff, gated TX · LoRaWAN field-decode sniffer · Meshtastic preset sniffer |
-| **NFC/RFID** | Unit RFID2: UID read, Mifare dump, write, UID + full 1K clone, UID library, dictionary key recovery · NFC Universal Unit (ST25R3916) read + emulate *(opt-in)* |
+| **WiFi** | AP scan (sorted, evil-twin, OUI, GPS, target hand-off) · probe recon · wardrive · WPA handshake/PMKID + crackability + **deauth auto-chain** · packet→pcap · WIDS · assoc map · **hidden-SSID reveal** |
+| **Network** | host discovery · **ARP scan** · port scan · banner grab · **HTTP fingerprint** · **TLS cert grabber** · **SNMP** · **default-creds** · DHCP recon · **DNS reverse** · mDNS/SSDP/NBNS |
+| **RF / Sub-GHz** | LoRa-1262 sweep/sniff/TX · LoRaWAN decode · Meshtastic sniff · **IR** TX/record-replay · **CC1101** SubGHz |
+| **NFC/RFID** | RFID2: UID read, Mifare dump/write/clone/full-clone, UID library, key recovery, **NTAG/Ultralight R/W+pwd** · **NFC relay** · ST25R3916 read+emulate *(opt-in)* |
 | **Bluetooth LE** | device scanner · GATT enumeration · BLE-HID wireless keystrokes *(gated)* |
 | **USB** | BadUSB/DuckyScript (extended) · USB mass-storage exfil *(opt-in build)* |
-| **Social eng.** | Captive portal with operator pretext pages → credential capture |
-| **Workflow** | categorized menu · loot browser (text/hex/flag) · GPS-tagged ISO timestamps · software clock · `cardops.ini` config · session summary · JSON export · persistent settings · battery/status bar · low-battery auto-dim |
+| **Social eng.** | Captive portal + operator pretext pages + **page cloner** → credential capture |
+| **Platform** | categorized menu · loot browser (text/hex/flag) · **Web UI over SoftAP** (loot download/config) · **honeypot AP** · **stealth drop-box** · GPS/ISO timestamps · software clock · `cardops.ini` · session summary · JSON export · low-battery auto-dim |
 | **Companion** | `tools/cardops2report.py` — turn an SD capture folder into a Markdown/JSON report |
 
 Full details and step-by-step usage: **[docs/MANUAL.md](docs/MANUAL.md)**.

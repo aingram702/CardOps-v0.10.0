@@ -8,6 +8,7 @@
 #include "../ui.h"
 #include "../sdlog.h"
 #include "../config.h"
+#include "../rtcclock.h"
 #include <WiFi.h>
 
 namespace mod {
@@ -38,6 +39,7 @@ void portScan() {
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(200);
     if (WiFi.status() != WL_CONNECTED) { ui::toast("Join failed", 1200); return; }
   }
+  if (!clk::isSet()) clk::syncNtp();   // opportunistic time sync while associated
 
   IPAddress gw = WiFi.gatewayIP();
   IPAddress me = WiFi.localIP();
@@ -55,12 +57,12 @@ void portScan() {
     if (s.isEmpty() || !target.fromString(s)) return;
   } else if (o == 2) target = me;
 
-  String path = sdlog::uniquePath("portscan", "csv");
-  sdlog::appendLine(path, "target,port,state");
+  String path = sdlog::beginCsv("portscan", "portscan", "target,port,state");
 
   ui::LogPane pane("Port scan");
   pane.push("tgt " + target.toString());
   int openN = 0;
+  uint32_t t0 = millis();
   for (int i = 0; i < kCommonN; ++i) {
     if (pane.pumpExit()) break;
     uint16_t p = kCommon[i];
@@ -70,7 +72,7 @@ void portScan() {
       sdlog::appendLine(path, target.toString() + "," + p + ",open");
       pane.push(String(p) + "  OPEN");
     }
-    pane.status(String(i + 1) + "/" + kCommonN + " open:" + openN + "  `=back");
+    pane.progress(i + 1, kCommonN, t0, "open:" + String(openN));
   }
   pane.push("done: " + String(openN) + " open");
   // hold until Back

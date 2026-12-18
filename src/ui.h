@@ -10,6 +10,12 @@ namespace ui {
 
 void begin();
 
+// ---- display theme (bench = bright white/green, stealth = dim red) ----------
+// applyTheme() reads gFlags.theme and sets the palette + backlight.
+void applyTheme();
+void cycleTheme();          // flip bench<->stealth and apply (does not persist)
+int  theme();               // 0 = bench, 1 = stealth
+
 // Poll keyboard; returns one of KEY_UP/DOWN/LEFT/RIGHT/BACK, '\r' (enter),
 // a printable char, or 0 if nothing new this frame.
 char readKey();
@@ -32,11 +38,16 @@ class LogPane {
   explicit LogPane(const String& title);
   void push(const String& line);
   void status(const String& s);     // single pinned bottom status line
+  // Progress + ETA for long sweeps: sets the status line to
+  // "<note>  done/total  ETA m:ss" and draws a thin progress bar. startMs is
+  // the millis() captured before the loop (0 = no ETA).
+  void progress(int done, int total, uint32_t startMs, const String& note = "");
   bool pumpExit();                   // true when user pressed Back
  private:
   String title_;
   std::vector<String> lines_;
   String status_;
+  int pbDone_ = 0, pbTotal_ = 0;     // progress bar state (0 total = hidden)
   void redraw();
 };
 

@@ -113,13 +113,15 @@ static void browse(const String& dirPath) {
     std::vector<String> names;      // display labels
     std::vector<String> paths;      // full paths
     std::vector<bool>    isDir;
+    uint32_t totBytes = 0; int fileN = 0;
     File dir = SD.open(dirPath);
     if (dir) {
       for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
         String full = e.path() ? String(e.path()) : (dirPath + "/" + e.name());
         String nm = full.substring(full.lastIndexOf('/') + 1);
         if (e.isDirectory()) { names.push_back("[" + nm + "]"); isDir.push_back(true); }
-        else { names.push_back(nm + "  " + humanSize(e.size())); isDir.push_back(false); }
+        else { names.push_back(nm + "  " + humanSize(e.size())); isDir.push_back(false);
+               totBytes += e.size(); fileN++; }
         paths.push_back(full);
         e.close();
       }
@@ -127,18 +129,33 @@ static void browse(const String& dirPath) {
     }
     if (names.empty()) names.push_back("(empty)");
 
+    // Title carries a quick roll-up of this folder (file count + total size).
+    String folder = dirPath.substring(dirPath.lastIndexOf('/') + 1);
+    if (folder.isEmpty()) folder = dirPath;
+    String title = folder + " (" + String(fileN) + "/" + humanSize(totBytes) + ")";
+
     std::vector<String> menu = names; menu.push_back("Back");
-    int sel = ui::menu(dirPath.c_str(), menu);
+    int sel = ui::menu(title.c_str(), menu);
     if (sel < 0 || sel >= (int)paths.size()) return;   // Back / placeholder
 
     if (isDir[sel]) { browse(paths[sel]); continue; }
 
     // file actions
-    int a = ui::menu(names[sel].c_str(), { "View text", "Hex view", "Flag finding", "Delete", "Back" });
+    int a = ui::menu(names[sel].c_str(),
+                     { "View text", "Hex view", "Flag finding", "Rename", "Delete", "Back" });
     if (a == 0) viewFile(paths[sel]);
     else if (a == 1) hexView(paths[sel]);
     else if (a == 2) flagFile(paths[sel]);
     else if (a == 3) {
+      String cur = paths[sel].substring(paths[sel].lastIndexOf('/') + 1);
+      String base = paths[sel].substring(0, paths[sel].lastIndexOf('/') + 1);
+      String nn = ui::textInput("New name", cur);
+      if (nn.length() && nn != cur) {
+        if (SD.rename(paths[sel], base + nn)) ui::toast("renamed", 800);
+        else ui::toast("rename failed", 1000);
+      }
+    }
+    else if (a == 4) {
       if (ui::confirm("Delete file?", names[sel].c_str(), "cannot be undone")) {
         if (SD.remove(paths[sel])) ui::toast("deleted", 800);
         else ui::toast("delete failed", 1000);

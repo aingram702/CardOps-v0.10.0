@@ -19,6 +19,8 @@
 #include <ESPmDNS.h>
 #include "ping/ping_sock.h"
 #include "lwip/ip_addr.h"
+#include "lwip/etharp.h"
+#include "lwip/netif.h"
 
 namespace mod {
 
@@ -34,6 +36,7 @@ static bool ensureJoined() {
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(200);
   if (WiFi.status() != WL_CONNECTED) { ui::toast("Join failed", 1200); return false; }
+  if (!clk::isSet()) clk::syncNtp();   // opportunistic time sync while associated
   return true;
 }
 
@@ -61,11 +64,11 @@ static bool pingHost(IPAddress ip, uint32_t toMs) {
 void hostDiscovery() {
   if (!ensureJoined()) return;
   IPAddress me = WiFi.localIP();
-  String path = sdlog::uniquePath("hosts", "csv");
-  sdlog::appendLine(path, "time,ip,up");
+  String path = sdlog::beginCsv("hosts", "host_sweep", "time,ip,up");
   ui::LogPane pane("Host discovery");
   pane.push("sweeping " + String(me[0]) + "." + me[1] + "." + me[2] + ".0/24");
   int up = 0;
+  uint32_t t0 = millis();
   for (int host = 1; host <= 254; ++host) {
     if (pane.pumpExit()) break;
     IPAddress ip(me[0], me[1], me[2], host);
@@ -75,7 +78,7 @@ void hostDiscovery() {
       session::bump("hosts_up");
       pane.push(ip.toString());
     }
-    pane.status(String(host) + "/254 up:" + String(up) + "  `=back");
+    pane.progress(host, 254, t0, "up:" + String(up));
   }
   pane.push("done: " + String(up) + " up");
   while (!pane.pumpExit()) delay(20);
@@ -102,14 +105,14 @@ void serviceBanners() {
   IPAddress tgt;
   if (s.isEmpty() || !tgt.fromString(s)) return;
 
-  String path = sdlog::uniquePath("banners", "csv");
-  sdlog::appendLine(path, "time,ip,port,banner");
+  String path = sdlog::beginCsv("banners", "banners", "time,ip,port,banner");
   ui::LogPane pane("Banners " + tgt.toString());
+  uint32_t t0 = millis();
   for (int i = 0; i < kBannerN; ++i) {
     if (pane.pumpExit()) break;
     uint16_t port = kBannerPorts[i];
     WiFiClient c; c.setTimeout(1);
-    if (!c.connect(tgt, port, 400)) { pane.status(String(i + 1) + "/" + kBannerN); continue; }
+    if (!c.connect(tgt, port, 400)) { pane.progress(i + 1, kBannerN, t0); continue; }
     if (port == 80 || port == 8080 || port == 443)
       c.print("HEAD / HTTP/1.0\r\nHost: " + tgt.toString() + "\r\n\r\n");
     uint32_t t0 = millis(); String banner;
@@ -122,7 +125,7 @@ void serviceBanners() {
     sdlog::appendLine(path, clk::stamp() + "," + tgt.toString() + "," + port + ",\"" + banner + "\"");
     session::bump("banners");
     pane.push(String(port) + " " + (banner.length() ? banner.substring(0, 24) : "(open)"));
-    pane.status(String(i + 1) + "/" + kBannerN + "  `=back");
+    pane.progress(i + 1, kBannerN, t0);
   }
   while (!pane.pumpExit()) delay(20);
 }
@@ -130,8 +133,7 @@ void serviceBanners() {
 // ---- DHCP / gateway recon --------------------------------------------------
 void dhcpRecon() {
   if (!ensureJoined()) return;
-  String path = sdlog::uniquePath("netinfo", "csv");
-  sdlog::appendLine(path, "key,value");
+  String path = sdlog::beginCsv("netinfo", "netinfo", "key,value");
   auto rec = [&](const char* k, const String& v){ sdlog::appendLine(path, String(k) + "," + v); };
   rec("ip", WiFi.localIP().toString());
   rec("subnet", WiFi.subnetMask().toString());
@@ -248,14 +250,235 @@ static void doNbns(const String& path, ui::LogPane& pane) {
 
 void mdnsEnum() {
   if (!ensureJoined()) return;
-  String path = sdlog::uniquePath("discovery", "csv");
-  sdlog::appendLine(path, "time,proto,detail,addr");
+  String path = sdlog::beginCsv("discovery", "discovery", "time,proto,detail,addr");
   ui::LogPane pane("mDNS/SSDP/NBNS");
   pane.push("querying...");
   doMdns(path, pane);
   doSsdp(path, pane);
   doNbns(path, pane);
   pane.push("done -> discovery.csv");
+  while (!pane.pumpExit()) delay(20);
+}
+
+// ---- ARP sweep -------------------------------------------------------------
+void arpScan() {
+  if (!ensureJoined()) return;
+  struct netif* nif = netif_default;
+  if (!nif) { ui::toast("no netif", 1000); return; }
+  IPAddress me = WiFi.localIP();
+  String path = sdlog::beginCsv("arp", "arp", "time,ip,mac");
+  ui::LogPane pane("ARP scan");
+  int found = 0;
+  uint32_t t0 = millis();
+  for (int host = 1; host <= 254; ++host) {
+    if (pane.pumpExit()) break;
+    ip4_addr_t ip; IP4_ADDR(&ip, me[0], me[1], me[2], host);
+    etharp_request(nif, &ip);
+    delay(25);
+    struct eth_addr* eth = nullptr; const ip4_addr_t* ipret = nullptr;
+    if (etharp_find_addr(nif, &ip, &eth, &ipret) >= 0 && eth) {
+      char mac[18];
+      snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X",
+               eth->addr[0],eth->addr[1],eth->addr[2],eth->addr[3],eth->addr[4],eth->addr[5]);
+      IPAddress ipa(me[0], me[1], me[2], host);
+      sdlog::appendLine(path, clk::stamp() + "," + ipa.toString() + "," + mac);
+      session::bump("arp_hosts"); found++;
+      pane.push(ipa.toString() + " " + mac);
+    }
+    pane.progress(host, 254, t0, "found:" + String(found));
+  }
+  pane.push("done: " + String(found));
+  while (!pane.pumpExit()) delay(20);
+}
+
+// ---- HTTP fingerprint sweep -----------------------------------------------
+void httpFinger() {
+  if (!ensureJoined()) return;
+  IPAddress me = WiFi.localIP();
+  String path = sdlog::beginCsv("httpfp", "http_fp", "time,ip,status,server,title");
+  ui::LogPane pane("HTTP fingerprint");
+  int found = 0;
+  uint32_t t0 = millis();
+  for (int host = 1; host <= 254; ++host) {
+    if (pane.pumpExit()) break;
+    IPAddress ip(me[0], me[1], me[2], host);
+    WiFiClient c; c.setTimeout(1);
+    if (!c.connect(ip, 80, 250)) { pane.progress(host, 254, t0, "web:" + String(found)); continue; }
+    c.print("GET / HTTP/1.0\r\nHost: " + ip.toString() + "\r\nUser-Agent: CardOps\r\n\r\n");
+    uint32_t t0 = millis(); String resp;
+    while (millis() - t0 < 1200 && resp.length() < 2048) { while (c.available()) resp += (char)c.read(); delay(5); }
+    c.stop();
+    if (resp.isEmpty()) continue;
+    String status = resp.substring(0, max(0, (int)resp.indexOf('\r')));
+    String server; int si = resp.indexOf("Server:"); if (si < 0) si = resp.indexOf("server:");
+    if (si >= 0) { int e = resp.indexOf('\r', si); server = resp.substring(si + 7, e < 0 ? resp.length() : e); server.trim(); }
+    String title; int ti = resp.indexOf("<title>"); if (ti < 0) ti = resp.indexOf("<TITLE>");
+    if (ti >= 0) { int e = resp.indexOf('<', ti + 7); title = resp.substring(ti + 7, e < 0 ? resp.length() : e); title.trim(); }
+    sdlog::appendLine(path, clk::stamp() + "," + ip.toString() + ",\"" + sanitize(status) + "\",\"" +
+                            sanitize(server) + "\",\"" + sanitize(title) + "\"");
+    session::bump("http_hosts"); found++;
+    pane.push(ip.toString() + " " + title.substring(0, 20));
+    pane.progress(host, 254, t0, "web:" + String(found));
+  }
+  while (!pane.pumpExit()) delay(20);
+}
+
+// ---- SNMP community check (v1 GET sysDescr.0) ------------------------------
+static int snmpBuild(uint8_t* out, const String& comm) {
+  const uint8_t oid[] = {0x2B,0x06,0x01,0x02,0x01,0x01,0x01,0x00}; int oidL = 8;
+  uint8_t vb[32]; int v = 0;
+  vb[v++] = 0x06; vb[v++] = oidL; memcpy(vb + v, oid, oidL); v += oidL; vb[v++] = 0x05; vb[v++] = 0x00;
+  uint8_t vbw[48]; int w = 0; vbw[w++] = 0x30; vbw[w++] = v; memcpy(vbw + w, vb, v); w += v;
+  uint8_t vbl[64]; int L = 0; vbl[L++] = 0x30; vbl[L++] = w; memcpy(vbl + L, vbw, w); L += w;
+  uint8_t pdu[96]; int p = 0;
+  pdu[p++]=0x02;pdu[p++]=0x04;pdu[p++]=0x12;pdu[p++]=0x34;pdu[p++]=0x56;pdu[p++]=0x78;
+  pdu[p++]=0x02;pdu[p++]=0x01;pdu[p++]=0x00;
+  pdu[p++]=0x02;pdu[p++]=0x01;pdu[p++]=0x00;
+  memcpy(pdu + p, vbl, L); p += L;
+  uint8_t body[160]; int m = 0;
+  body[m++]=0x02;body[m++]=0x01;body[m++]=0x00;
+  body[m++]=0x04;body[m++]=(uint8_t)comm.length(); memcpy(body + m, comm.c_str(), comm.length()); m += comm.length();
+  body[m++]=0xA0;body[m++]=(uint8_t)p; memcpy(body + m, pdu, p); m += p;
+  int f = 0; out[f++] = 0x30; out[f++] = (uint8_t)m; memcpy(out + f, body, m); f += m;
+  return f;
+}
+
+void snmpCheck() {
+  if (!ensureJoined()) return;
+  String s = ui::textInput("Target IP", WiFi.gatewayIP().toString());
+  IPAddress tgt; if (s.isEmpty() || !tgt.fromString(s)) return;
+  const char* comms[] = {"public","private","community","manager","cisco"};
+  String path = sdlog::beginCsv("snmp", "snmp", "time,ip,community,sysdescr");
+  ui::LogPane pane("SNMP check");
+  WiFiUDP udp; udp.begin(0);
+  for (auto cm : comms) {
+    if (pane.pumpExit()) break;
+    uint8_t pkt[200]; int n = snmpBuild(pkt, String(cm));
+    udp.beginPacket(tgt, 161); udp.write(pkt, n); udp.endPacket();
+    uint32_t t0 = millis(); bool got = false; String descr;
+    while (millis() - t0 < 900) {
+      int sz = udp.parsePacket();
+      if (sz > 0) {
+        uint8_t rb[400]; int r = udp.read(rb, sz > 400 ? 400 : sz);
+        int bestOff = -1, bestLen = 0;
+        for (int i = 0; i < r - 2; ++i)
+          if (rb[i] == 0x04) { int l = rb[i + 1]; if (l > bestLen && l < 200 && i + 2 + l <= r) { bestLen = l; bestOff = i + 2; } }
+        if (bestOff >= 0) for (int i = 0; i < bestLen; ++i) { char c = rb[bestOff + i]; descr += (c >= 32 && c < 127) ? c : '.'; }
+        got = true; break;
+      }
+      delay(5);
+    }
+    if (got) { sdlog::appendLine(path, clk::stamp() + "," + tgt.toString() + "," + cm + ",\"" + sanitize(descr) + "\"");
+               session::bump("snmp"); pane.push(String(cm) + " OK " + descr.substring(0, 16)); }
+    else pane.push(String(cm) + " no reply");
+  }
+  udp.stop();
+  pane.status("`=back"); while (!pane.pumpExit()) delay(20);
+}
+
+// ---- default-credential check (HTTP Basic) --------------------------------
+static String b64(const String& in) {
+  static const char* t = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  String o; int val = 0, bits = -6;
+  for (size_t i = 0; i < in.length(); ++i) {
+    val = (val << 8) + (uint8_t)in[i]; bits += 8;
+    while (bits >= 0) { o += t[(val >> bits) & 0x3F]; bits -= 6; }
+  }
+  if (bits > -6) o += t[((val << 8) >> (bits + 8)) & 0x3F];
+  while (o.length() % 4) o += '=';
+  return o;
+}
+
+void defaultCreds() {
+  if (!ensureJoined()) return;
+  String h = ui::textInput("Target IP (HTTP)", WiFi.gatewayIP().toString());
+  IPAddress tgt; if (h.isEmpty() || !tgt.fromString(h)) return;
+  const char* creds[] = {"admin:admin","admin:password","admin:","root:root",
+                         "admin:1234","user:user","root:admin","admin:pass"};
+  String path = sdlog::beginCsv("defcred", "defcred", "time,ip,cred,status");
+  ui::LogPane pane("Default creds");
+  for (auto cr : creds) {
+    if (pane.pumpExit()) break;
+    WiFiClient c; c.setTimeout(1);
+    if (!c.connect(tgt, 80, 500)) { pane.push("connect fail"); break; }
+    c.print("GET / HTTP/1.0\r\nHost: " + tgt.toString() + "\r\nAuthorization: Basic " +
+            b64(String(cr)) + "\r\n\r\n");
+    uint32_t t0 = millis(); String resp;
+    while (millis() - t0 < 800 && resp.length() < 64) { while (c.available()) resp += (char)c.read(); delay(5); }
+    c.stop();
+    String status = resp.substring(0, max(0, (int)resp.indexOf('\r')));
+    bool ok = resp.indexOf(" 200") >= 0 || resp.indexOf(" 302") >= 0;
+    sdlog::appendLine(path, clk::stamp() + "," + tgt.toString() + ",\"" + cr + "\",\"" + sanitize(status) + "\"");
+    if (ok) { session::bump("defcred_hits"); pane.push(String("HIT ") + cr); }
+    else pane.push(String(cr) + "  " + status.substring(0, 16));
+  }
+  pane.status("`=back"); while (!pane.pumpExit()) delay(20);
+}
+
+// ---- DNS reverse (PTR) sweep ----------------------------------------------
+static String dnsReadName(const uint8_t* b, int r, int pos, int depth = 0) {
+  String name; if (depth > 5) return name;
+  while (pos >= 0 && pos < r) {
+    uint8_t len = b[pos];
+    if (len == 0) break;
+    if ((len & 0xC0) == 0xC0) { int ptr = ((len & 0x3F) << 8) | b[pos + 1]; name += dnsReadName(b, r, ptr, depth + 1); return name; }
+    pos++;
+    for (int i = 0; i < len && pos < r; ++i) name += (char)b[pos++];
+    name += '.';
+  }
+  return name;
+}
+
+void dnsRecon() {
+  if (!ensureJoined()) return;
+  IPAddress dns = WiFi.dnsIP(), me = WiFi.localIP();
+  if ((uint32_t)dns == 0) { ui::toast("no DNS server", 1000); return; }
+  String path = sdlog::beginCsv("dns", "dns_ptr", "time,ip,ptr");
+  ui::LogPane pane("DNS reverse");
+  WiFiUDP udp; udp.begin(0); int found = 0;
+  uint32_t t0 = millis();
+  for (int host = 1; host <= 254; ++host) {
+    if (pane.pumpExit()) break;
+    uint8_t q[80]; int n = 0;
+    q[n++]=0x13;q[n++]=0x37; q[n++]=0x01;q[n++]=0x00; q[n++]=0x00;q[n++]=0x01;
+    q[n++]=0;q[n++]=0; q[n++]=0;q[n++]=0; q[n++]=0;q[n++]=0;
+    int octs[4] = { host, me[2], me[1], me[0] };
+    for (int i = 0; i < 4; ++i) { String o = String(octs[i]); q[n++] = o.length(); for (size_t j = 0; j < o.length(); ++j) q[n++] = o[j]; }
+    const char* ia = "in-addr"; q[n++] = 7; for (int i = 0; i < 7; ++i) q[n++] = ia[i];
+    const char* ar = "arpa";    q[n++] = 4; for (int i = 0; i < 4; ++i) q[n++] = ar[i];
+    q[n++] = 0; q[n++]=0x00;q[n++]=0x0C; q[n++]=0x00;q[n++]=0x01;
+    udp.beginPacket(dns, 53); udp.write(q, n); udp.endPacket();
+    uint32_t t0 = millis(); String name;
+    while (millis() - t0 < 300) {
+      int sz = udp.parsePacket();
+      if (sz > 0) {
+        uint8_t rb[400]; int r = udp.read(rb, sz > 400 ? 400 : sz);
+        if (r > 12 && (rb[6] || rb[7])) {       // ANCOUNT > 0
+          int pos = 12;                          // skip question name
+          while (pos < r && rb[pos] != 0) { if ((rb[pos] & 0xC0) == 0xC0) { pos += 2; goto qdone; } pos += rb[pos] + 1; }
+          pos++;                                 // null
+        qdone:
+          pos += 4;                              // qtype+qclass
+          if (pos + 12 <= r) {                   // answer
+            if ((rb[pos] & 0xC0) == 0xC0) pos += 2; else { while (pos < r && rb[pos] != 0) pos += rb[pos] + 1; pos++; }
+            pos += 8;                            // type2 class2 ttl4
+            int rdlen = (rb[pos] << 8) | rb[pos + 1]; pos += 2; (void)rdlen;
+            name = dnsReadName(rb, r, pos);
+          }
+        }
+        break;
+      }
+      delay(5);
+    }
+    if (name.length() > 1) {
+      IPAddress ip(me[0], me[1], me[2], host);
+      sdlog::appendLine(path, clk::stamp() + "," + ip.toString() + ",\"" + sanitize(name) + "\"");
+      session::bump("dns_ptr"); found++;
+      pane.push(ip.toString() + " " + name.substring(0, 22));
+    }
+    pane.progress(host, 254, t0, "ptr:" + String(found));
+  }
+  udp.stop();
   while (!pane.pumpExit()) delay(20);
 }
 

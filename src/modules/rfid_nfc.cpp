@@ -94,8 +94,7 @@ static bool pollCard() {
 
 // ----- read loop: show UID/SAK/type, log every distinct card ----------------
 static void readUid() {
-  String path = sdlog::uniquePath("badges", "csv");
-  sdlog::appendLine(path, "time,uid,sak,type");
+  String path = sdlog::beginCsv("badges", "badges", "time,uid,sak,type");
   ui::LogPane pane("RFID2: read");
   pane.push("tap a card...");
   String last;
@@ -385,6 +384,97 @@ void mifareRecover() {
   while (!pane.pumpExit()) delay(20);
 }
 
+// ----- NTAG / Ultralight: read all pages, write a page, PWD_AUTH -----------
+static void ntagMenu() {
+  for (;;) {
+    int s = ui::menu("NTAG / Ultralight", {
+      "Read all pages", "Write page (gated)", "PWD auth (gated)", "Back" });
+    if (s == 3 || s < 0) return;
+
+    ui::toast("tap NTAG/UL card", 400);
+    uint32_t t0 = millis();
+    while (!pollCard()) { if (ui::readKey() == KEY_BACK) break; if (millis()-t0>8000){ui::toast("no card",900);return;} delay(60); }
+
+    if (s == 0) {   // read: MIFARE_Read returns 16 bytes (4 pages) per call
+      String path = sdlog::uniquePath("ntag", "txt");
+      sdlog::appendLine(path, "UID " + hex(mfrc.uid.uidByte, mfrc.uid.size));
+      ui::LogPane pane("NTAG dump");
+      for (int page = 0; page < 135; page += 4) {
+        uint8_t buf[18]; uint8_t sz = sizeof(buf);
+        if (mfrc.MIFARE_Read(page, buf, &sz) != 0) break;
+        for (int i = 0; i < 4; ++i)
+          sdlog::appendLine(path, "p" + String(page + i) + " " + hex(buf + i * 4, 4));
+        pane.status("pages 0.." + String(page + 3));
+      }
+      mfrc.PICC_HaltA();
+      pane.push("saved ntag.txt");
+      while (!pane.pumpExit()) delay(20);
+    }
+#if CARDOPS_WITH_NTAG
+    else if (s == 1) {   // write a 4-byte page
+      if (!gFlags.allowActive) { ui::confirm("Blocked","Enable Active TX","in Settings."); mfrc.PICC_HaltA(); continue; }
+      String ps = ui::textInput("Page # (dec)"); if (ps.isEmpty()) { mfrc.PICC_HaltA(); continue; }
+      String hx = ui::textInput("4 bytes hex (8 chars)");
+      if (hx.length() != 8) { ui::toast("need 8 hex", 1000); mfrc.PICC_HaltA(); continue; }
+      uint8_t d[4]; for (int i = 0; i < 4; ++i) d[i] = strtol(hx.substring(i*2,i*2+2).c_str(), nullptr, 16);
+      bool ok = (mfrc.MIFARE_Ultralight_Write(ps.toInt(), d, 4) == 0);
+      mfrc.PICC_HaltA();
+      ui::toast(ok ? "write OK" : "write FAIL", 1100);
+    }
+    else if (s == 2) {   // NTAG21x PWD_AUTH (cmd 0x1B + 4-byte pwd)
+      if (!gFlags.allowActive) { ui::confirm("Blocked","Enable Active TX","in Settings."); mfrc.PICC_HaltA(); continue; }
+      String hx = ui::textInput("PWD hex (8 chars)", "FFFFFFFF");
+      if (hx.length() != 8) { ui::toast("need 8 hex", 1000); mfrc.PICC_HaltA(); continue; }
+      uint8_t cmd[5]; cmd[0] = 0x1B;
+      for (int i = 0; i < 4; ++i) cmd[1 + i] = strtol(hx.substring(i*2,i*2+2).c_str(), nullptr, 16);
+      uint8_t back[4]; uint8_t bl = sizeof(back);
+      byte st = mfrc.PCD_TransceiveData(cmd, 5, back, &bl);
+      mfrc.PICC_HaltA();
+      String m = (st == 0) ? ("PACK: " + hex(back, 2)) : String("auth failed");
+      ui::toast(m.c_str(), 1300);
+    }
+#else
+    else if (s == 1 || s == 2) ui::confirm("NTAG w/pwd off", "set CARDOPS_WITH_NTAG=1", "to enable");
+#endif
+  }
+}
+
+// ----- NFC relay (store-and-replay). True live relay needs two readers + a
+// link; with one RFID2 this is capture -> clone/emulate. -----------------
+void nfcRelay() {
+  Wire.begin(PORTA_SDA, PORTA_SCL);
+  mfrc.PCD_Init();
+  loadKeys();
+  ui::toast("tap SOURCE card", 400);
+  uint32_t t0 = millis();
+  while (!pollCard()) { if (ui::readKey() == KEY_BACK) return; if (millis()-t0>8000){ui::toast("no card",900);return;} delay(60); }
+  String uid = hex(mfrc.uid.uidByte, mfrc.uid.size);
+  mfrc.PICC_HaltA();
+  sdlog::appendLine(LOG_ROOT "/relay.csv", clk::stamp() + "," + uid);
+
+  ui::LogPane pane("NFC relay");
+  pane.push("captured " + uid);
+  pane.push("(live relay needs 2 readers)");
+  if (uid.length() == 8 && gFlags.allowActive &&
+      ui::confirm("Replay to magic?", uid.c_str(), "clones UID to gen1a")) {
+    uint8_t b0[16] = {0};
+    for (int i = 0; i < 4; ++i) b0[i] = strtol(uid.substring(i*2,i*2+2).c_str(), nullptr, 16);
+    b0[4] = b0[0]^b0[1]^b0[2]^b0[3]; b0[5] = 0x08; b0[6] = 0x04; b0[7] = 0x00;
+    ui::toast("tap magic card", 400);
+    t0 = millis();
+    while (!pollCard()) { if (millis()-t0>8000){ui::toast("no card",900);return;} delay(60); }
+    MFRC522_I2C::MIFARE_Key key; memcpy(key.keyByte, keyAt(0), 6);
+    bool ok = false;
+    if (mfrc.PCD_Authenticate(MFRC522_I2C::PICC_CMD_MF_AUTH_KEY_A, 0, &key, &mfrc.uid) == 0)
+      ok = (mfrc.MIFARE_Write(0, b0, 16) == 0);
+    mfrc.PICC_HaltA(); mfrc.PCD_StopCrypto1();
+    pane.push(ok ? "replayed to card" : "replay FAIL (gen1a?)");
+  }
+  session::bump("nfc_relay");
+  pane.status("`=back");
+  while (!pane.pumpExit()) delay(20);
+}
+
 static void rfid2Menu() {
   Wire.begin(PORTA_SDA, PORTA_SCL);
   mfrc.PCD_Init();
@@ -393,7 +483,7 @@ static void rfid2Menu() {
     int s = ui::menu("Unit RFID2 (WS1850S)", {
       "Read UID (loop)", "Dump Mifare Classic",
       "Write block (gated)", "Clone UID only (gated)",
-      "Clone FULL 1K (gated)", "UID library (gated)",
+      "Clone FULL 1K (gated)", "UID library (gated)", "NTAG / Ultralight",
       String("Keys loaded: ") + keyCount(), "Back" });
     switch (s) {
       case 0: readUid();     break;
@@ -402,7 +492,8 @@ static void rfid2Menu() {
       case 3: cloneUid();    break;
       case 4: cloneFull();   break;
       case 5: uidLibrary();  break;
-      case 6: loadKeys(); ui::toast(("keys: " + String(keyCount())).c_str(), 800); break;
+      case 6: ntagMenu();    break;
+      case 7: loadKeys(); ui::toast(("keys: " + String(keyCount())).c_str(), 800); break;
       default: return;
     }
   }

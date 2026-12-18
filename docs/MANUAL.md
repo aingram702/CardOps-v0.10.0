@@ -168,10 +168,16 @@ menu`, and the screen flashes green once to prove the panel is alive.
 | `,` / `/` | left / right (where used) |
 | `Enter` | select / OK |
 | `` ` `` or `DEL` | back / cancel |
+| `b` | toggle display theme **bench ↔ stealth** (from any menu; persisted) |
 
 **Status bar** (top-right of every screen): battery `%` (`+` while charging) and
 flags `G` (GPS fix), `A` (active-TX enabled), `P` (portal enabled), `S` (SD
-mounted).
+mounted), plus — when a card is in — SD free space (`…M`) and loot-file count
+(`L…`). The main-menu title shows the engagement operator tag when one is set.
+
+**Theme**: *bench* is the default bright white/green; *stealth* is a dim red
+palette for low-light / covert use. Toggle with `b`, from **Settings → Theme**,
+or set `theme = stealth` in `cardops.ini`.
 
 Navigate the main menu with `;`/`.`, `Enter` to open a module, `` ` `` to back
 out. Live-capture screens stream lines with a pinned status row; press `` ` `` to
@@ -207,9 +213,14 @@ Set `CARDOPS_OPERATOR` / `CARDOPS_ENGAGEMENT` in `config.h`; both are written to
 | `/cardops/oui.txt` | `AABBCC Vendor name` per line | WiFi scan detail view |
 | `/cardops/portal/*.html` | HTML pretext page; must POST fields `u` & `p` to `/login` | Captive portal |
 | `/cardops/payloads/*.txt` | DuckyScript | BadUSB (badusb build) |
-| `/cardops/cardops.ini` | `key = value` (operator, engagement, active, portal, json, channel, brightness, lora_freq, lora_sf) | boot config (overrides NVS) |
+| `/cardops/cardops.ini` | `key = value` (operator, engagement, active, portal, json, channel, brightness, theme, lora_freq, lora_sf) | boot config (overrides NVS) |
 
 **Output files (auto-named `prefix_NNNN.ext`):**
+
+> Every CardOps CSV (except the WiGLE `wardrive_*.csv`) begins with a stamp line
+> `#cardops schema=<name> v=1 fw=<version> op=<operator> ts=<UTC>` before the
+> column header. `cardops2report.py` skips it automatically; most other CSV
+> tools treat a leading `#` line as a comment.
 
 | File | Columns / format |
 |------|------------------|
@@ -262,11 +273,20 @@ General 802.11 capture (all frame types) on a channel you pick and lock → a
 Wireshark-readable pcap. For coherent captures, lock the channel in Settings or
 enter it when prompted. → `capture_*.pcap`.
 
+### Timed capture
+Run a passive collector — **Probe recon**, **Packet capture**, or **Wardrive** —
+for a fixed **1 / 5 / 15 / 30 / 60 min**, then auto-stop and flush the session
+summary. For unattended drop-box use. All three transmit nothing, so it stays
+within a passive RoE. The capture screen shows a `t-NNs` countdown; `` ` ``
+still stops it early.
+
 ### Port scan
 Joins a target WLAN (enter SSID/passphrase on-device), then runs a TCP
 **connect** scan of a common-ports list against the gateway, your own host, or a
 typed IP. Connect scans complete the TCP handshake, so they are logged by the
-target. → `portscan_*.csv`.
+target. Long sweeps (this, Host discovery, ARP, HTTP fingerprint, DNS reverse,
+Banners) show a **`done/total` count, an ETA, and a progress bar**. On join,
+the clock auto-syncs over NTP if it isn't set yet. → `portscan_*.csv`.
 
 ### Captive portal
 Open rogue AP + wildcard DNS + web server. Pick an SSID and, if you've placed
@@ -297,19 +317,24 @@ blue-team WIDS fires, catch a rogue jammer during your window, or verify your ow
 burst landed. → `wids_*.csv`.
 
 ### Loot browser
-Browse `/cardops` on the SD: enter folders, open CSV/text captures in a scrolling
-pager (`;`/`.`), and delete files — all without pulling the card.
+Browse `/cardops` on the SD: enter folders (the title shows the folder's file
+count + total size), open CSV/text captures in a scrolling pager (`;`/`.`) or a
+hex view, **flag** a file as a finding, **rename** it (field tagging), and delete
+files — all without pulling the card.
 
 ### Settings / RoE
 Toggle Active-TX and Portal rails (with confirm), cycle the channel lock
-(hop / 1–13), and cycle brightness. All persist to NVS.
+(hop / 1–13), cycle brightness, and switch the display **theme** (bench/stealth).
+All persist to NVS.
 
 ### System info
 Board, MAC, flash size, free heap, SD status, battery level/charge.
 
 ### Set clock
-Manually seed the software clock (UTC `YYYYMMDDhhmmss`). The GPS seeds it
-automatically when the Cap has a fix; timestamps otherwise fall back to uptime.
+Seed the software clock two ways: **NTP** (when joined to a WLAN — no GPS needed)
+or **manual** UTC entry (`YYYYMMDDhhmmss`). GPS also seeds it automatically when
+the Cap has a fix; timestamps otherwise fall back to uptime. The clock also
+auto-syncs over NTP the first time a module joins a network.
 
 ### 0.6 modules (quick reference)
 - **Assoc map** (WiFi) — passive STA↔BSSID mapping → `assoc_*.csv`.

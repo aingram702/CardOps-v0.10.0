@@ -1,5 +1,6 @@
 #include "rtcclock.h"
 #include <time.h>
+#include <WiFi.h>
 
 namespace clk {
 
@@ -27,6 +28,17 @@ String stamp() {
            g->tm_year + 1900, g->tm_mon + 1, g->tm_mday,
            g->tm_hour, g->tm_min, g->tm_sec);
   return String(b);
+}
+
+bool syncNtp(uint32_t timeoutMs) {
+  if (WiFi.status() != WL_CONNECTED) return false;
+  // UTC: zero offset, no DST. getLocalTime() then returns UTC fields.
+  configTime(0, 0, "pool.ntp.org", "time.google.com", "time.cloudflare.com");
+  struct tm t;
+  if (!getLocalTime(&t, timeoutMs)) return false;
+  if (t.tm_year + 1900 < 2024) return false;   // sanity: reject un-synced epoch
+  setUTC(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
+  return true;
 }
 
 }  // namespace clk

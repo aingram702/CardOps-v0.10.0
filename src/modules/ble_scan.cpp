@@ -27,9 +27,8 @@ void bleScan() {
   scan->setInterval(45);
   scan->setWindow(15);
 
-  String path = sdlog::uniquePath("ble", "csv");
+  String path = sdlog::beginCsv("ble", "ble", "time,addr,rssi,name,service");
   String jpath = sdlog::jsonSibling(path);
-  sdlog::appendLine(path, "time,addr,rssi,name,service");
 
   ui::LogPane pane("BLE scan");
   pane.push("scanning 6s...");
@@ -89,8 +88,7 @@ void bleGatt() {
     while (!pane.pumpExit()) delay(20);
     return;
   }
-  String path = sdlog::uniquePath("gatt", "csv");
-  sdlog::appendLine(path, "service,characteristic,props");
+  String path = sdlog::beginCsv("gatt", "gatt", "service,characteristic,props");
 
   std::vector<NimBLERemoteService*>* svcs = c->getServices(true);
   for (auto* svc : *svcs) {

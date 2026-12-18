@@ -4,6 +4,54 @@ All notable changes to CardOps. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are the firmware
 `CARDOPS_VERSION` string.
 
+## [0.8.0] — 2026-12-17
+### Added — usability
+- **Status-bar expansion**: header now shows SD free space (`…M`) and loot-file
+  count (`L…`) alongside the G/A/P/S flags and battery; cached and suppressed
+  during pcap capture so it never stalls a live sniff. Home screen title carries
+  the engagement **operator tag** when set.
+- **Progress + ETA** on long sweeps (port scan, host discovery, ARP, HTTP
+  fingerprint, DNS reverse, banners): `done/total  ETA m:ss` plus a thin bar.
+- **Timed capture** (WiFi menu): run Probe recon / Packet capture / Wardrive for
+  a fixed 1–60 min then auto-stop and flush the summary — unattended drop-box use
+  (passive only). Capture panes show a `t-NNs` countdown.
+- **Unified loot browser**: folder title shows file count + total size; new
+  **Rename** action for field tagging of captures.
+- **Dedup counters** in packet capture: live unique **devices** (tx MAC) and
+  **APs** (BSSID) tally, not just raw packet/drop counts.
+- **CSV schema stamping**: every CardOps CSV gets a leading
+  `#cardops schema=<name> v=1 fw=<ver> op=<op> ts=<stamp>` line; `cardops2report.py`
+  skips it, so column layout + firmware version travel with each capture.
+  (pcap and the WiGLE wardrive CSV keep their standard formats.)
+- **NTP clock sync** when associated: clock auto-seeds over any joined WLAN
+  (host discovery / port scan / TLS), plus an **NTP option** in Set clock. GPS no
+  longer required for real timestamps on a network.
+- **Theme / brightness quick-toggle**: `b` from any menu (and Settings → Theme)
+  flips **bench** (bright white/green) ↔ **stealth** (dim red), persisted in NVS
+  and settable via `theme=stealth` in `cardops.ini`.
+
+## [0.7.0] — 2026-12-17
+### Added — WiFi
+- Deauth→handshake **auto-chain** (deauth until crackable, then stop).
+- **Hidden-SSID reveal** from probe-response / (re)association frames.
+- Captive-portal **page cloner** (`portalClone`) → `/cardops/portal/cloned.html`.
+### Added — Network
+- **ARP scan** (IP+MAC via lwip), **HTTP fingerprint** sweep, **TLS cert grabber**
+  (mbedtls, isolated `CARDOPS_WITH_TLS`), **SNMP** community check, **default-cred**
+  (HTTP Basic) check, **DNS reverse** PTR sweep.
+### Added — RF / NFC
+- **IR** transmit / TV-off sweep / record-replay (onboard LED, `CARDOPS_WITH_IR`).
+- **CC1101 SubGHz** RSSI scan / RX / gated TX (`CARDOPS_WITH_CC1101`, needs cap wiring).
+- **NTAG/Ultralight** read-all / write-page / PWD_AUTH (`CARDOPS_WITH_NTAG`).
+- **NFC relay** store-and-replay (reduced scope; live relay needs two readers).
+### Added — Platform
+- **Web UI** over a WPA2 admin SoftAP: browse/download loot, edit `cardops.ini`.
+- **Honeypot AP** logging associations (no creds).
+- **Stealth / drop-box** mode (screen-dark capture).
+### Changed
+- `cardops2report.py`: **HTML** output, **pcap EAPOL/PMKID** parsing, **OUI** vendor
+  enrichment (`--html`, `--oui`).
+
 ## [0.6.0] — 2026-12-17
 ### Added — WiFi/Network
 - **Target hand-off** — set a target in Scan (`t`), reused by Handshake and

@@ -33,6 +33,7 @@ void wardrive() {
 
   for (;;) {
     if (pane.pumpExit()) break;
+    if (gCaptureDeadline && (int32_t)(millis() - gCaptureDeadline) >= 0) break;
     gps::update();
 
     int n = WiFi.scanNetworks(false, true);
@@ -47,8 +48,13 @@ void wardrive() {
       seen++;
     }
     WiFi.scanDelete();
+    String rem;
+    if (gCaptureDeadline) {
+      uint32_t r = gCaptureDeadline > millis() ? (gCaptureDeadline - millis()) / 1000 : 0;
+      rem = " t-" + String(r) + "s";
+    }
     pane.status((gps::hasFix() ? "FIX " + String(gps::sats()) + "sat " : "no-gps ") +
-                "aps:" + String(seen) + "  `=back");
+                "aps:" + String(seen) + rem + "  `=back");
     pane.push(String(n) + " aps this pass");
     delay(50);
   }
@@ -65,9 +71,10 @@ void settings() {
       String("Captive portal: ")     + (gFlags.allowPortal ? "ON" : "off"),
       String("Channel lock: ")       + (gFlags.fixedChannel ? String(gFlags.fixedChannel) : String("hop")),
       String("Brightness: ")         + gFlags.brightness,
+      String("Theme: ")              + (gFlags.theme ? "stealth" : "bench"),
       "Back" };
     int s = ui::menu("Settings / RoE", items);
-    if (s < 0 || s == 4) return;
+    if (s < 0 || s == 5) return;
     if (s == 0) {
       if (!gFlags.allowActive)
         gFlags.allowActive = ui::confirm("Enable Active TX",
@@ -83,10 +90,13 @@ void settings() {
     } else if (s == 2) {
       gFlags.fixedChannel = (gFlags.fixedChannel + 1) % 14;  // 0=hop,1..13
     } else if (s == 3) {
-      // cycle 60 -> 120 -> 180 -> 255 -> 60
+      // cycle 60 -> 120 -> 180 -> 255 -> 60 (bench brightness)
       uint8_t b = gFlags.brightness;
       gFlags.brightness = (b >= 255) ? 60 : (b >= 180 ? 255 : (b >= 120 ? 180 : 120));
-      M5Cardputer.Display.setBrightness(gFlags.brightness);
+      ui::applyTheme();   // re-apply so stealth stays dim; bench uses the new value
+    } else if (s == 4) {
+      gFlags.theme = gFlags.theme ? 0 : 1;
+      ui::applyTheme();
     }
     prefs::save();   // persist every change
   }
@@ -96,11 +106,56 @@ void settings() {
 //  Manual UTC clock set (GPS sets it automatically when a Cap has a fix).
 // ---------------------------------------------------------------------------
 void setClock() {
+  int c = ui::menu("Set clock", { "NTP (needs WiFi join)", "Manual UTC entry", "Back" });
+  if (c < 0 || c == 2) return;
+  if (c == 0) {
+    if (WiFi.status() != WL_CONNECTED) { ui::toast("join a WLAN first", 1200); return; }
+    ui::toast("NTP sync...", 300);
+    ui::toast(clk::syncNtp() ? clk::stamp().c_str() : "NTP failed", 1500);
+    return;
+  }
   String s = ui::textInput("UTC YYYYMMDDhhmmss", "");
   if (s.length() < 14) { ui::toast("need 14 digits", 1000); return; }
   clk::setUTC(s.substring(0,4).toInt(), s.substring(4,6).toInt(), s.substring(6,8).toInt(),
               s.substring(8,10).toInt(), s.substring(10,12).toInt(), s.substring(12,14).toInt());
   ui::toast(clk::stamp().c_str(), 1500);
+}
+
+// ---------------------------------------------------------------------------
+//  Timed / unattended capture: run a passive collector for a fixed duration,
+//  then stop and flush the session summary. All three choices transmit nothing,
+//  so a drop-box run stays within a passive RoE. gCaptureDeadline is honored by
+//  the capture loops; it is always cleared on return.
+// ---------------------------------------------------------------------------
+void timedCapture() {
+  int s = ui::menu("Timed capture", { "Probe recon", "Packet capture", "Wardrive", "Back" });
+  if (s < 0 || s == 3) return;
+  int d = ui::menu("Duration", { "1 min", "5 min", "15 min", "30 min", "60 min", "Back" });
+  if (d < 0 || d == 5) return;
+  const uint32_t mins[] = { 1, 5, 15, 30, 60 };
+  gCaptureDeadline = millis() + mins[d] * 60000UL;
+  ui::toast(("running " + String(mins[d]) + " min").c_str(), 900);
+  if      (s == 0) wifiRecon();
+  else if (s == 1) pktMon();
+  else             wardrive();
+  gCaptureDeadline = 0;              // always clear, even on early Back
+  ui::toast("timed capture done", 1200);
+}
+
+// ---------------------------------------------------------------------------
+//  Stealth / drop-box: run a capture with the screen dark. A keypress still
+//  reaches the running module to exit; brightness is restored on return.
+// ---------------------------------------------------------------------------
+void stealthMode() {
+  int s = ui::menu("Stealth capture", { "Probe recon", "Packet capture", "WIDS deauth", "Back" });
+  if (s < 0 || s == 3) return;
+  if (!ui::confirm("Stealth mode", "screen goes dark", "`=exit the capture")) return;
+  uint8_t b = gFlags.brightness;
+  M5Cardputer.Display.setBrightness(0);
+  if (s == 0) wifiRecon();
+  else if (s == 1) pktMon();
+  else if (s == 2) wids();
+  M5Cardputer.Display.setBrightness(b);
 }
 
 // ---------------------------------------------------------------------------
@@ -125,7 +180,8 @@ void sysInfo() {
   int bat = M5.Power.getBatteryLevel();
   d.setCursor(4, 104); d.print("Batt  : ");
   if (bat < 0) d.print("n/a"); else { d.print(bat); d.print("% "); d.print(M5.Power.isCharging() ? "chg" : ""); }
-  d.setCursor(4, 120); d.setTextColor(0x8410, 0x0000); d.print("` = back");
+  d.setCursor(4, 120); d.setTextColor(0x8410, 0x0000);
+  d.print("b=theme  ` = back");
   while (ui::readKey() != KEY_BACK) delay(20);
 }
 

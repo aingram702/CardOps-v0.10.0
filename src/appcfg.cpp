@@ -31,6 +31,7 @@ void load() {
     else if (k == "active")     gFlags.allowActive = truthy(v);
     else if (k == "portal")     gFlags.allowPortal = truthy(v);
     else if (k == "json")       gFlags.jsonExport = truthy(v);
+    else if (k == "theme")    { String t = v; t.toLowerCase(); gFlags.theme = (t == "stealth" || t == "1") ? 1 : 0; }
     else if (k == "lora_freq")  gCfg.loraFreq = v.toFloat();
     else if (k == "lora_sf")    gCfg.loraSF = constrain(v.toInt(), 7, 12);
   }

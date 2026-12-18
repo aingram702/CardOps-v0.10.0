@@ -79,9 +79,8 @@ void wids() {
   s_ch = gFlags.fixedChannel ? gFlags.fixedChannel : 1;
   esp_wifi_set_channel(s_ch, WIFI_SECOND_CHAN_NONE);
 
-  String path = sdlog::uniquePath("wids", "csv");
+  String path = sdlog::beginCsv("wids", "wids", "time,type,src,dst,ch,rssi");
   String jpath = sdlog::jsonSibling(path);
-  sdlog::appendLine(path, "time,type,src,dst,ch,rssi");
 
   ui::LogPane pane("WIDS: deauth watch");
   pane.push("listening...");

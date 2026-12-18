@@ -19,6 +19,19 @@ static PFrame s_q[kQ];
 static volatile int s_qh = 0, s_qt = 0;
 static volatile uint32_t s_seen = 0, s_dropped = 0;
 
+// Live dedup tallies (computed in the drain loop, not the ISR): unique
+// transmitter MACs (addr2 = "devices") and unique BSSIDs from mgmt frames
+// (addr3 = "APs"). Gives an at-a-glance sense of how much is really out there.
+static const int kTbl = 128;
+static uint8_t s_devTbl[kTbl][6]; static int s_devN = 0;
+static uint8_t s_apTbl[kTbl][6];  static int s_apN  = 0;
+
+static bool tblSeen(uint8_t tbl[][6], int& n, const uint8_t* m) {
+  for (int i = 0; i < n; ++i) if (memcmp(tbl[i], m, 6) == 0) return true;
+  if (n < kTbl) memcpy(tbl[n++], m, 6);
+  return false;
+}
+
 static void IRAM_ATTR pktCb(void* buf, wifi_promiscuous_pkt_type_t type) {
   auto* p = reinterpret_cast<wifi_promiscuous_pkt_t*>(buf);
   int len = p->rx_ctrl.sig_len;
@@ -45,7 +58,7 @@ void pktMon() {
   String cs = ui::textInput("Channel 1-13", String(def));
   int ch = cs.isEmpty() ? def : constrain(cs.toInt(), 1, 13);
 
-  s_qh = s_qt = 0; s_seen = s_dropped = 0;
+  s_qh = s_qt = 0; s_seen = s_dropped = 0; s_devN = s_apN = 0;
   WiFi.mode(WIFI_STA);
   WiFi.disconnect(true, true);
   esp_wifi_set_promiscuous(false);
@@ -63,10 +76,25 @@ void pktMon() {
   uint32_t written = 0, lastStat = 0;
   for (;;) {
     if (pane.pumpExit()) break;
+    if (gCaptureDeadline && (int32_t)(millis() - gCaptureDeadline) >= 0) break;
     PFrame f;
-    while (pop(f)) { sdlog::pcapWrite(f.data, f.len); written++; }
+    while (pop(f)) {
+      sdlog::pcapWrite(f.data, f.len); written++;
+      // tally unique devices/APs from the MAC header (addr2=+10, addr3=+16)
+      if (f.len >= 16) {
+        uint8_t ft = (f.data[0] >> 2) & 0x03;         // 0=mgmt 1=ctrl 2=data
+        if (ft != 1) tblSeen(s_devTbl, s_devN, f.data + 10);        // transmitter
+        if (ft == 0 && f.len >= 22) tblSeen(s_apTbl, s_apN, f.data + 16);  // BSSID
+      }
+    }
     if (millis() - lastStat > 400) {
-      pane.status("pkts:" + String(written) + " drop:" + String(s_dropped) + "  `=back");
+      String rem;
+      if (gCaptureDeadline) {
+        uint32_t r = gCaptureDeadline > millis() ? (gCaptureDeadline - millis()) / 1000 : 0;
+        rem = " t-" + String(r) + "s";
+      }
+      pane.status("pk:" + String(written) + " dev:" + String(s_devN) +
+                  " ap:" + String(s_apN) + " drop:" + String(s_dropped) + rem);
       lastStat = millis();
     }
     delay(2);

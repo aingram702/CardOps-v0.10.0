@@ -62,6 +62,33 @@
 #define CARDOPS_WITH_BLE_HID  1
 #endif
 
+// ---- IR (Cardputer onboard IR LED) ----------------------------------------
+#define IR_TX_PIN   44     // Cardputer IR transmit LED (verify on your unit)
+#define IR_RX_PIN   -1     // set to an IR receiver GPIO to enable record; -1 = none
+
+// ---- CC1101 SubGHz cap (shares the HSPI bus; mutually exclusive w/ LoRa cap)
+#define CC1101_CS    5     // reuses the Cap NSS line (no LoRa + CC1101 at once)
+#define CC1101_GDO0  4     // reuses the Cap IRQ line
+#define CC1101_GDO2  6
+
+// Feature macros for library-heavy modules. If a lib/API breaks the build,
+// set the matching one to 0 for a clean image; the module becomes a stub.
+#ifndef CARDOPS_WITH_IR
+#define CARDOPS_WITH_IR      1
+#endif
+#ifndef CARDOPS_WITH_CC1101
+#define CARDOPS_WITH_CC1101  1
+#endif
+#ifndef CARDOPS_WITH_TLS
+#define CARDOPS_WITH_TLS     1
+#endif
+// NTAG/Ultralight write + PWD_AUTH use lower-level MFRC522_I2C calls
+// (MIFARE_Ultralight_Write / PCD_TransceiveData). If your lib fork lacks them
+// and rfid_nfc.cpp won't build, set this to 0 (read still works).
+#ifndef CARDOPS_WITH_NTAG
+#define CARDOPS_WITH_NTAG    1
+#endif
+
 // ---- SD / logging ----------------------------------------------------------
 #define SD_CS_PIN      12   // Cardputer microSD chip-select (SPI)
 #define SD_SCK_PIN     40
@@ -94,10 +121,16 @@ struct RuntimeFlags {
   bool allowActive = CARDOPS_ALLOW_ACTIVE;
   bool allowPortal = CARDOPS_ALLOW_PORTAL;
   uint8_t fixedChannel = 0;   // 0 = hop, 1..14 = lock
-  uint8_t brightness   = 180; // display backlight 0..255
+  uint8_t brightness   = 180; // display backlight 0..255 (bench theme)
   bool jsonExport = false;    // write .jsonl alongside .csv when set
+  uint8_t theme    = 0;       // 0 = bench (bright), 1 = stealth (dim red)
 };
 extern RuntimeFlags gFlags;
+
+// Optional auto-stop deadline (millis) for timed/unattended captures. 0 = run
+// until the operator presses Back. Long passive capture loops honor this so a
+// drop-box run ends itself. Set by mod::timedCapture(), cleared when it returns.
+extern volatile uint32_t gCaptureDeadline;
 
 // Shared WiFi target, set from Scan/Recon and consumed by Handshake/Portal/
 // Packet capture. Valid when `set` is true.

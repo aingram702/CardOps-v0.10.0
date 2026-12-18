@@ -73,9 +73,9 @@ void wifiScan() {
   };
 
   // log to CSV (GPS-tagged)
-  String path = sdlog::uniquePath("scan", "csv");
+  String path = sdlog::beginCsv("scan", "wifi_scan",
+                                "ssid,bssid,channel,rssi,enc,hidden,twins,lat,lon");
   String jpath = sdlog::jsonSibling(path);
-  sdlog::appendLine(path, "ssid,bssid,channel,rssi,enc,hidden,twins,lat,lon");
 
   std::vector<String> rows; rows.reserve(n);
   for (int r = 0; r < n; ++r) {

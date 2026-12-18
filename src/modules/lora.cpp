@@ -97,9 +97,8 @@ static void sniff() {
 
   if (!loraBegin(freq, LORA_DEF_BW, sf, LORA_DEF_CR)) { ui::toast("init fail",1200); return; }
 
-  String path = sdlog::uniquePath("lora", "csv");
+  String path = sdlog::beginCsv("lora", "lora", "time,freq,sf,rssi,snr,len,payload_hex");
   String jpath = sdlog::jsonSibling(path);
-  sdlog::appendLine(path, "time,freq,sf,rssi,snr,len,payload_hex");
   s_radio->startReceive();
 
   ui::LogPane pane("LoRa sniff");
@@ -173,8 +172,7 @@ void loraWan() {
   s_radio->setSyncWord(0x34);
   s_radio->startReceive();
 
-  String path = sdlog::uniquePath("lorawan", "csv");
-  sdlog::appendLine(path, "time,mtype,devaddr,fcnt,len,rssi,snr,hex");
+  String path = sdlog::beginCsv("lorawan", "lorawan", "time,mtype,devaddr,fcnt,len,rssi,snr,hex");
   static const char* MT[] = {"JoinReq","JoinAcc","UnconfUp","UnconfDn","ConfUp","ConfDn","RFU","Prop"};
 
   ui::LogPane pane("LoRaWAN sniff");
@@ -218,8 +216,7 @@ void meshSniff() {
   s_radio->setSyncWord(0x2B);          // Meshtastic sync word
   s_radio->startReceive();
 
-  String path = sdlog::uniquePath("mesh", "csv");
-  sdlog::appendLine(path, "time,from,to,len,rssi,snr,hex");
+  String path = sdlog::beginCsv("mesh", "mesh", "time,from,to,len,rssi,snr,hex");
   ui::LogPane pane("Meshtastic sniff");
   pane.push(String(freq, 3) + "MHz SF11/250");
   uint32_t pkts = 0;

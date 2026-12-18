@@ -2,23 +2,41 @@
 #include "config.h"
 #include "sdlog.h"
 #include "gps.h"
+#include "prefs.h"
 #include <M5Cardputer.h>
 
 namespace ui {
 
-static constexpr uint16_t C_BG   = 0x0000;  // black
-static constexpr uint16_t C_FG   = 0xFFFF;  // white
-static constexpr uint16_t C_ACC  = 0x07E0;  // green (selection)
-static constexpr uint16_t C_DIM  = 0x8410;  // grey
-static constexpr uint16_t C_WARN = 0xF800;  // red
+// Palette is theme-driven (see applyTheme); not constexpr so it can be swapped.
+static uint16_t C_BG   = 0x0000;  // black
+static uint16_t C_FG   = 0xFFFF;  // white
+static uint16_t C_ACC  = 0x07E0;  // green (selection / header bar)
+static uint16_t C_DIM  = 0x8410;  // grey
+static uint16_t C_WARN = 0xF800;  // red
 static constexpr int ROW_H = 14;
 static constexpr int ROWS  = 7;   // visible list rows under the header
+
+static constexpr uint8_t STEALTH_BRIGHT = 35;   // dim backlight for drop-box use
+
+void applyTheme() {
+  if (gFlags.theme == 1) {           // stealth: dim, red-on-black (night/covert)
+    C_BG = 0x0000; C_FG = 0xF800; C_ACC = 0x8000; C_DIM = 0x4000; C_WARN = 0xFFE0;
+    M5Cardputer.Display.setBrightness(STEALTH_BRIGHT);
+  } else {                           // bench: bright white/green
+    C_BG = 0x0000; C_FG = 0xFFFF; C_ACC = 0x07E0; C_DIM = 0x8410; C_WARN = 0xF800;
+    M5Cardputer.Display.setBrightness(gFlags.brightness);
+  }
+}
+
+void cycleTheme() { gFlags.theme = gFlags.theme ? 0 : 1; applyTheme(); }
+int  theme()      { return gFlags.theme; }
 
 void begin() {
   auto& d = M5Cardputer.Display;
   d.setRotation(1);
   d.setFont(&fonts::Font0);
   d.setTextSize(1);
+  applyTheme();
   d.fillScreen(C_BG);
 }
 
@@ -69,6 +87,30 @@ void header(const char* title) {
   flag('A', gFlags.allowActive);
   flag('G', gps::hasFix());
 
+  // SD free (MB) + loot file count, left of the flags. These are slow SD calls,
+  // so cache them (and never run them mid-pcap-capture, where a stall drops
+  // frames). Each token is skipped if it would collide with the title text.
+  static uint32_t s_stT = 0; static uint32_t s_freeMB = 0; static int s_loot = -1;
+  if (sdlog::mounted() && !sdlog::pcapBusy() &&
+      (s_stT == 0 || millis() - s_stT > 15000)) {
+    s_freeMB = (uint32_t)(sdlog::freeBytes() / (1024ULL * 1024ULL));
+    s_loot   = sdlog::fileCount();
+    s_stT    = millis();
+  }
+  int titleEnd = 4 + (int)strlen(title) * 6 + 6;
+  auto token = [&](const String& t) {
+    int tw = (int)t.length() * 6;
+    if (x - tw < titleEnd) return;   // would overrun the title: drop it
+    x -= tw;
+    d.setCursor(x, 4);
+    d.print(t);
+    x -= 4;
+  };
+  if (sdlog::mounted()) {
+    if (s_loot >= 0) token("L" + String(s_loot));
+    token(String(s_freeMB) + "M");
+  }
+
   d.setTextColor(C_FG, C_BG);
 }
 
@@ -104,6 +146,7 @@ int menu(const char* title, const std::vector<String>& items, int start) {
     else if (k == KEY_DOWN) sel = (sel + 1) % items.size();
     else if (k == '\r')     return sel;
     else if (k == KEY_BACK) return -1;
+    else if (k == 'b') { cycleTheme(); prefs::save(); }  // global stealth toggle
   }
 }
 
@@ -178,6 +221,23 @@ void LogPane::push(const String& line) {
 
 void LogPane::status(const String& s) { status_ = s; redraw(); }
 
+void LogPane::progress(int done, int total, uint32_t startMs, const String& note) {
+  pbDone_ = done; pbTotal_ = total;
+  String s = note.length() ? (note + "  ") : String();
+  s += String(done) + "/" + String(total);
+  if (startMs && done > 0 && done < total) {
+    uint32_t el  = millis() - startMs;
+    uint32_t rem = (uint32_t)(((uint64_t)el * (total - done)) / done) / 1000u;  // sec
+    char eta[16];
+    snprintf(eta, sizeof(eta), "  ETA %lu:%02lu",
+             (unsigned long)(rem / 60), (unsigned long)(rem % 60));
+    s += eta;
+  } else if (done >= total) {
+    s += "  done";
+  }
+  status(s);   // redraw()s
+}
+
 void LogPane::redraw() {
   header(title_.c_str());
   auto& d = M5Cardputer.Display;
@@ -190,6 +250,12 @@ void LogPane::redraw() {
   d.setTextColor(C_BG, C_DIM);
   d.setCursor(4, SCR_H - 10);
   d.print(status_.length() ? status_ : String("`=back"));
+  // 2px progress overlay on the top edge of the status bar
+  if (pbTotal_ > 0) {
+    int dn = pbDone_ < pbTotal_ ? pbDone_ : pbTotal_;
+    int w  = SCR_W * dn / pbTotal_;
+    d.fillRect(0, SCR_H - 12, w, 2, C_ACC);
+  }
   d.setTextColor(C_FG, C_BG);
 }
 

@@ -13,6 +13,7 @@ void load() {
   gFlags.allowPortal  = p.getBool("portal",  gFlags.allowPortal);
   gFlags.fixedChannel = p.getUChar("chan",   gFlags.fixedChannel);
   gFlags.brightness   = p.getUChar("bri",    gFlags.brightness);
+  gFlags.theme        = p.getUChar("theme",  gFlags.theme);
   p.end();
 }
 
@@ -23,6 +24,7 @@ void save() {
   p.putBool("portal",  gFlags.allowPortal);
   p.putUChar("chan",   gFlags.fixedChannel);
   p.putUChar("bri",    gFlags.brightness);
+  p.putUChar("theme",  gFlags.theme);
   p.end();
 }
 

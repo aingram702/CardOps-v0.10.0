@@ -19,6 +19,7 @@
 
 RuntimeFlags gFlags;    // defined once (declared extern in config.h)
 WifiTarget   gTarget;   // shared target hand-off
+volatile uint32_t gCaptureDeadline = 0;   // 0 = no timed auto-stop
 
 static void splash() {
   auto& d = M5Cardputer.Display;
@@ -90,7 +91,7 @@ static void powerWatch() {
       warned = true;
     }
   } else if (b >= 25 || chg) {
-    if (warned) M5Cardputer.Display.setBrightness(gFlags.brightness);
+    if (warned) ui::applyTheme();   // restore brightness per active theme
     warned = false;
   }
 }
@@ -105,22 +106,32 @@ void loop() {
 #endif
     "System" };
 
-  int c = ui::menu("CardOps", cats);
+  // Home title carries the engagement operator tag when one is set (so a
+  // returning operator can confirm they're logging to the right case).
+  String home = "CardOps";
+  if (gCfg.op.length() && gCfg.op != "operator")
+    home += ":" + gCfg.op.substring(0, 12);
+
+  int c = ui::menu(home.c_str(), cats);
   switch (c) {
     case 0: runMenu("WiFi",
               {"Scan (passive)","Recon / probe","Wardrive (+GPS)","Handshake capture",
-               "Packet capture","WIDS deauth watch","Assoc map"},
+               "Packet capture","WIDS deauth watch","Assoc map","Hidden-SSID reveal",
+               "Timed capture"},
               {mod::wifiScan, mod::wifiRecon, mod::wardrive, mod::handshakeCapture,
-               mod::pktMon, mod::wids, mod::assocMap}); break;
+               mod::pktMon, mod::wids, mod::assocMap, mod::hiddenReveal,
+               mod::timedCapture}); break;
     case 1: runMenu("Network",
-              {"Host discovery","Port scan","Service banners","DHCP / gateway","mDNS/SSDP/NBNS"},
-              {mod::hostDiscovery, mod::portScan, mod::serviceBanners, mod::dhcpRecon, mod::mdnsEnum}); break;
+              {"Host discovery","ARP scan","Port scan","Service banners","HTTP fingerprint",
+               "TLS certs","SNMP check","Default creds","DHCP / gateway","DNS reverse","mDNS/SSDP/NBNS"},
+              {mod::hostDiscovery, mod::arpScan, mod::portScan, mod::serviceBanners, mod::httpFinger,
+               mod::tlsGrab, mod::snmpCheck, mod::defaultCreds, mod::dhcpRecon, mod::dnsRecon, mod::mdnsEnum}); break;
     case 2: runMenu("RF / Sub-GHz",
-              {"LoRa sweep/sniff","LoRaWAN sniffer","Meshtastic sniff"},
-              {mod::loraRecon, mod::loraWan, mod::meshSniff}); break;
+              {"LoRa sweep/sniff","LoRaWAN sniffer","Meshtastic sniff","IR transmit/record","CC1101 SubGHz"},
+              {mod::loraRecon, mod::loraWan, mod::meshSniff, mod::irMenu, mod::cc1101Menu}); break;
     case 3: runMenu("NFC / RFID",
-              {"RFID / NFC","Mifare key recovery"},
-              {mod::rfidNfc, mod::mifareRecover}); break;
+              {"RFID / NFC","Mifare key recovery","NFC relay"},
+              {mod::rfidNfc, mod::mifareRecover, mod::nfcRelay}); break;
     case 4: runMenu("Bluetooth LE",
               {"BLE scan","GATT enum","BLE-HID (gated)"},
               {mod::bleScan, mod::bleGatt, mod::bleHid}); break;
@@ -129,12 +140,16 @@ void loop() {
               {"BadUSB payloads","Mass-storage exfil"},
               {mod::badusb, mod::mscExfil}); break;
     case 6: runMenu("System",
-              {"Loot browser","Captive portal","Settings / RoE","Set clock","System info"},
-              {mod::loot, mod::evilPortal, mod::settings, mod::setClock, mod::sysInfo}); break;
+              {"Loot browser","Web UI (admin AP)","Captive portal","Clone web page","Honeypot AP",
+               "Stealth mode","Settings / RoE","Set clock","System info"},
+              {mod::loot, mod::webUi, mod::evilPortal, mod::portalClone, mod::honeypot,
+               mod::stealthMode, mod::settings, mod::setClock, mod::sysInfo}); break;
 #else
     case 5: runMenu("System",
-              {"Loot browser","Captive portal","Settings / RoE","Set clock","System info"},
-              {mod::loot, mod::evilPortal, mod::settings, mod::setClock, mod::sysInfo}); break;
+              {"Loot browser","Web UI (admin AP)","Captive portal","Clone web page","Honeypot AP",
+               "Stealth mode","Settings / RoE","Set clock","System info"},
+              {mod::loot, mod::webUi, mod::evilPortal, mod::portalClone, mod::honeypot,
+               mod::stealthMode, mod::settings, mod::setClock, mod::sysInfo}); break;
 #endif
     default: break;
   }

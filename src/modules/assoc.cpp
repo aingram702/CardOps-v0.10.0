@@ -88,8 +88,7 @@ void assocMap() {
   s_ch = gFlags.fixedChannel ? gFlags.fixedChannel : 1;
   esp_wifi_set_channel(s_ch, WIFI_SECOND_CHAN_NONE);
 
-  String path = sdlog::uniquePath("assoc", "csv");
-  sdlog::appendLine(path, "time,bssid,sta,ch,rssi");
+  String path = sdlog::beginCsv("assoc", "assoc", "time,bssid,sta,ch,rssi");
 
   ui::LogPane pane("Assoc map");
   pane.push("STA <-> AP pairs...");

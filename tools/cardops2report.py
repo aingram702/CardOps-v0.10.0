@@ -24,10 +24,20 @@ import sys
 from collections import Counter, defaultdict
 
 
+def _decomment(f):
+    """Yield CSV lines, skipping CardOps '#cardops schema=...' preamble lines so
+    the real header row is what csv.* sees. Firmware >= 0.8.0 stamps each CSV
+    with a leading '#' line carrying schema name + firmware version."""
+    for line in f:
+        if line.lstrip().startswith("#"):
+            continue
+        yield line
+
+
 def read_csv(path):
     try:
         with open(path, newline="", encoding="utf-8", errors="replace") as f:
-            return list(csv.DictReader(f))
+            return list(csv.DictReader(_decomment(f)))
     except Exception:
         return []
 
@@ -35,32 +45,53 @@ def read_csv(path):
 def read_csv_rows(path):
     try:
         with open(path, newline="", encoding="utf-8", errors="replace") as f:
-            return [r for r in csv.reader(f)]
+            return [r for r in csv.reader(_decomment(f))]
     except Exception:
         return []
 
 
-def pcap_packet_count(path):
-    """Count records in a classic pcap without external deps."""
+def pcap_analyze(path):
+    """Count records and EAPOL/PMKID in a classic 802.11 pcap, no deps."""
+    out = {"packets": 0, "eapol": 0, "pmkid": 0}
     try:
         with open(path, "rb") as f:
             gh = f.read(24)
             if len(gh) < 24:
-                return 0
+                return out
             magic = struct.unpack("<I", gh[:4])[0]
-            le = magic in (0xA1B2C3D4, 0xA1B2C3D4)
             endian = "<" if magic == 0xA1B2C3D4 else ">"
-            n = 0
             while True:
                 rh = f.read(16)
                 if len(rh) < 16:
                     break
                 _, _, incl, _ = struct.unpack(endian + "IIII", rh)
-                f.seek(incl, os.SEEK_CUR)
-                n += 1
-            return n
+                data = f.read(incl)
+                out["packets"] += 1
+                i = data.find(b"\x88\x8e")           # EAPOL ethertype
+                if 0 <= i < 64:
+                    out["eapol"] += 1
+                    if data.find(b"\x00\x0f\xac\x04", i) >= 0:
+                        out["pmkid"] += 1
+            return out
     except Exception:
-        return 0
+        return out
+
+
+def oui_load(path):
+    m = {}
+    if not path or not os.path.exists(path):
+        return m
+    for line in open(path, encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if len(line) >= 7:
+            m[line[:6].upper()] = line[6:].strip()
+    return m
+
+
+def oui_vendor(ouimap, mac):
+    if not ouimap or not mac:
+        return ""
+    return ouimap.get(mac.replace(":", "").upper()[:6], "")
 
 
 def latest(folder, prefix, ext):
@@ -122,7 +153,7 @@ def collect(folder):
                 k, v = line.strip().split("=", 1)
                 info[k] = v
         pcap = meta[:-4] + ".pcap"
-        info["packets"] = pcap_packet_count(pcap) if os.path.exists(pcap) else 0
+        info.update(pcap_analyze(pcap) if os.path.exists(pcap) else {"packets": 0, "eapol": 0, "pmkid": 0})
         hs.append(info)
     data["handshakes"] = hs
 
@@ -173,7 +204,8 @@ def collect(folder):
     return data
 
 
-def md(data):
+def md(data, ouimap=None):
+    ouimap = ouimap or {}
     o = []
     o.append("# CardOps engagement report\n")
     if data["summary"]:
@@ -196,11 +228,11 @@ def md(data):
 
     if data["evil_twins"]:
         o.append("## Evil-twin candidates\n")
-        o.append("| SSID | BSSID | ch | rssi | twins |")
-        o.append("|---|---|---|---|---|")
+        o.append("| SSID | BSSID | vendor | ch | rssi | twins |")
+        o.append("|---|---|---|---|---|---|")
         for a in data["evil_twins"]:
-            o.append(f"| {a.get('ssid','')} | {a.get('bssid','')} | {a.get('channel','')} "
-                     f"| {a.get('rssi','')} | {a.get('twins','')} |")
+            o.append(f"| {a.get('ssid','')} | {a.get('bssid','')} | {oui_vendor(ouimap, a.get('bssid',''))} "
+                     f"| {a.get('channel','')} | {a.get('rssi','')} | {a.get('twins','')} |")
         o.append("")
 
     if open_ports:
@@ -222,10 +254,10 @@ def md(data):
         o.append("")
 
     if data["handshakes"]:
-        o.append("## WPA handshakes\n| ESSID | BSSID | ch | verdict | pkts |\n|---|---|---|---|---|")
+        o.append("## WPA handshakes\n| ESSID | BSSID | ch | verdict | pkts | eapol | pmkid |\n|---|---|---|---|---|---|---|")
         for h in data["handshakes"]:
             o.append(f"| {h.get('essid','')} | {h.get('bssid','')} | {h.get('channel','')} "
-                     f"| **{h.get('verdict','?')}** | {h.get('packets',0)} |")
+                     f"| **{h.get('verdict','?')}** | {h.get('packets',0)} | {h.get('eapol',0)} | {h.get('pmkid',0)} |")
         o.append("\n> Crack `*-crackable` captures: `hcxpcapngtool -o h.22000 <file>.pcap && "
                  "hashcat -m 22000 h.22000 wordlist`\n")
 
@@ -251,18 +283,62 @@ def md(data):
     return "\n".join(o)
 
 
+def html(data, ouimap=None):
+    """Minimal styled HTML rendering of the same report (converts the Markdown)."""
+    body = md(data, ouimap)
+    rows = []
+    for line in body.splitlines():
+        if line.startswith("# "):   rows.append(f"<h1>{line[2:]}</h1>")
+        elif line.startswith("## "): rows.append(f"<h2>{line[3:]}</h2>")
+        elif line.startswith("### "):rows.append(f"<h3>{line[4:]}</h3>")
+        elif line.startswith("|"):   rows.append(line)      # handle tables below
+        elif line.startswith("- "):  rows.append(f"<li>{line[2:]}</li>")
+        elif line.startswith("```"): rows.append("")
+        elif line.strip():           rows.append(f"<p>{line}</p>")
+    # convert consecutive | table | lines into HTML tables
+    htmlrows, i = [], 0
+    while i < len(rows):
+        if rows[i].startswith("|"):
+            tbl = []
+            while i < len(rows) and rows[i].startswith("|"):
+                tbl.append(rows[i]); i += 1
+            htmlrows.append("<table border=1 cellpadding=4 cellspacing=0>")
+            for r, trow in enumerate(tbl):
+                if set(trow.replace("|", "").strip()) <= set("-: "):
+                    continue
+                cells = [c.strip() for c in trow.strip("|").split("|")]
+                tag = "th" if r == 0 else "td"
+                htmlrows.append("<tr>" + "".join(f"<{tag}>{c}</{tag}>" for c in cells) + "</tr>")
+            htmlrows.append("</table>")
+        else:
+            htmlrows.append(rows[i]); i += 1
+    style = ("<style>body{font-family:sans-serif;max-width:900px;margin:24px auto;padding:0 16px}"
+             "table{border-collapse:collapse;margin:8px 0}th{background:#eee}"
+             "h1,h2,h3{border-bottom:1px solid #ddd}</style>")
+    return "<!doctype html><html><head><meta charset=utf-8>" + style + "</head><body>" + \
+           "\n".join(htmlrows) + "</body></html>"
+
+
 def main():
-    ap = argparse.ArgumentParser(description="CardOps SD capture -> Markdown report")
+    ap = argparse.ArgumentParser(description="CardOps SD capture -> report")
     ap.add_argument("folder", help="path to the SD /cardops folder")
     ap.add_argument("-o", "--out", help="output file (default: stdout)")
-    ap.add_argument("--json", action="store_true", help="emit JSON instead of Markdown")
+    ap.add_argument("--json", action="store_true", help="emit JSON")
+    ap.add_argument("--html", action="store_true", help="emit HTML")
+    ap.add_argument("--oui", help="optional OUI file (AABBCC Vendor per line) for vendor columns")
     args = ap.parse_args()
 
     if not os.path.isdir(args.folder):
         sys.exit(f"not a folder: {args.folder}")
 
+    ouimap = oui_load(args.oui)
     data = collect(args.folder)
-    out = json.dumps(data, indent=2, default=str) if args.json else md(data)
+    if args.json:
+        out = json.dumps(data, indent=2, default=str)
+    elif args.html:
+        out = html(data, ouimap)
+    else:
+        out = md(data, ouimap)
     if args.out:
         with open(args.out, "w", encoding="utf-8") as f:
             f.write(out)

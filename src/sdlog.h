@@ -23,6 +23,22 @@ String uniquePath(const char* prefix, const char* ext);
 // Append a line (adds '\n'). Opens/closes each call - resilient to yanked cards.
 bool appendLine(const String& path, const String& line);
 
+// Create a new unique CSV, write a schema-stamp preamble line
+//   "#cardops schema=<schema> v=1 fw=<version> op=<op> ts=<stamp>"
+// followed by the column header, and return the path. Host-side tools skip the
+// leading '#' line, so the column layout and firmware version travel with every
+// capture and never have to be guessed. (pcap and the WiGLE wardrive CSV keep
+// their own fixed formats and do not use this.)
+String beginCsv(const char* prefix, const char* schema, const String& header);
+
+// Free space on the mounted card, in bytes (0 if not mounted). Slow-ish.
+uint64_t freeBytes();
+// Count of regular files directly under LOG_ROOT (0 if not mounted). Slow-ish.
+int fileCount();
+// True while a pcap capture file is open (so the UI can avoid slow SD stat
+// calls that would stall the capture).
+bool pcapBusy();
+
 // JSON export helpers: jsonSibling("/cardops/scan_0001.csv") ->
 // "/cardops/scan_0001.jsonl"; jesc() escapes a value for embedding in JSON.
 String jsonSibling(const String& csvPath);

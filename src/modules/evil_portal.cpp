@@ -127,8 +127,7 @@ void evilPortal() {
   s_web.begin();
 
   s_caps = 0;
-  s_logPath = sdlog::uniquePath("portal", "csv");
-  sdlog::appendLine(s_logPath, "time,client_ip,user,pass");
+  s_logPath = sdlog::beginCsv("portal", "portal_creds", "time,client_ip,user,pass");
 
   ui::LogPane pane("Captive portal");
   pane.push("SSID " + ssid);

@@ -1,5 +1,7 @@
 #include "sdlog.h"
 #include "config.h"
+#include "appcfg.h"
+#include "rtcclock.h"
 #include <SD.h>
 #include <SPI.h>
 
@@ -50,6 +52,35 @@ bool appendLine(const String& path, const String& line) {
   f.close();
   return true;
 }
+
+String beginCsv(const char* prefix, const char* schema, const String& header) {
+  String path = uniquePath(prefix, "csv");
+  appendLine(path, String("#cardops schema=") + schema + " v=1 fw=" CARDOPS_VERSION
+                   " op=" + gCfg.op + " ts=" + clk::stamp());
+  appendLine(path, header);
+  return path;
+}
+
+uint64_t freeBytes() {
+  if (!s_mounted) return 0;
+  uint64_t t = SD.totalBytes(), u = SD.usedBytes();
+  return t > u ? t - u : 0;
+}
+
+int fileCount() {
+  if (!s_mounted) return 0;
+  File dir = SD.open(LOG_ROOT);
+  if (!dir) return 0;
+  int n = 0;
+  for (File e = dir.openNextFile(); e; e = dir.openNextFile()) {
+    if (!e.isDirectory()) n++;
+    e.close();
+  }
+  dir.close();
+  return n;
+}
+
+bool pcapBusy() { return (bool)s_pcap; }
 
 String jsonSibling(const String& csvPath) {
   int dot = csvPath.lastIndexOf('.');

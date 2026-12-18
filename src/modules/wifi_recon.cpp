@@ -110,9 +110,8 @@ void wifiRecon() {
   esp_wifi_set_promiscuous(true);
 
   gps::begin();
-  String path = sdlog::uniquePath("probes", "csv");
+  String path = sdlog::beginCsv("probes", "probe_req", "time,sta_mac,rssi,probed_ssid,lat,lon");
   String jpath = sdlog::jsonSibling(path);
-  sdlog::appendLine(path, "time,sta_mac,rssi,probed_ssid,lat,lon");
 
   ui::LogPane pane("Recon: probe req");
   uint8_t ch = gFlags.fixedChannel ? gFlags.fixedChannel : 1;
@@ -121,6 +120,7 @@ void wifiRecon() {
 
   for (;;) {
     if (pane.pumpExit()) break;
+    if (gCaptureDeadline && (int32_t)(millis() - gCaptureDeadline) >= 0) break;
     gps::update();
 
     // channel hop (2.4 GHz, 1..13) unless locked
@@ -146,8 +146,13 @@ void wifiRecon() {
     }
 
     if (millis() - lastStat > 400) {
-      pane.status("ch" + String(ch) + " uniq:" + String(s_uniqueCount) +
-                  " tot:" + String(s_probeCount) + "  `=back");
+      String rem;
+      if (gCaptureDeadline) {
+        uint32_t r = gCaptureDeadline > millis() ? (gCaptureDeadline - millis()) / 1000 : 0;
+        rem = " t-" + String(r) + "s";
+      }
+      pane.status("ch" + String(ch) + " u:" + String(s_uniqueCount) +
+                  " t:" + String(s_probeCount) + rem + "  `=back");
       lastStat = millis();
     }
     delay(5);

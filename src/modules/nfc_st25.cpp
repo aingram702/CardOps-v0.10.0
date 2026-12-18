@@ -54,8 +54,7 @@ static bool ensureReady() {
 // ----- read ISO14443-A UID in a loop ----------------------------------------
 static void readUid() {
   if (!ensureReady()) { ui::toast("ST25 init fail", 1200); return; }
-  String path = sdlog::uniquePath("nfc_uid", "csv");
-  sdlog::appendLine(path, "time_ms,uid,sak,atqa");
+  String path = sdlog::beginCsv("nfc_uid", "nfc_uid", "time_ms,uid,sak,atqa");
 
   ui::LogPane pane("NFC: read UID");
   pane.push("tap a tag...");
