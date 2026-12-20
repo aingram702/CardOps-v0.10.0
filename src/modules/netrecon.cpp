@@ -14,6 +14,7 @@
 #include "../config.h"
 #include "../rtcclock.h"
 #include "../session.h"
+#include "../netid.h"
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <ESPmDNS.h>
@@ -32,6 +33,7 @@ static bool ensureJoined() {
   String pass = ui::textInput("Password", "", true);
   ui::header("Joining...");
   WiFi.mode(WIFI_STA);
+  WiFi.setHostname(netid::hostname());   // DHCP hostname matches the active profile
   WiFi.begin(ssid.c_str(), pass.length() ? pass.c_str() : nullptr);
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(200);
@@ -304,7 +306,7 @@ void httpFinger() {
     IPAddress ip(me[0], me[1], me[2], host);
     WiFiClient c; c.setTimeout(1);
     if (!c.connect(ip, 80, 250)) { pane.progress(host, 254, t0, "web:" + String(found)); continue; }
-    c.print("GET / HTTP/1.0\r\nHost: " + ip.toString() + "\r\nUser-Agent: CardOps\r\n\r\n");
+    c.print("GET / HTTP/1.0\r\nHost: " + ip.toString() + "\r\nUser-Agent: " + netid::userAgent() + "\r\n\r\n");
     uint32_t t0 = millis(); String resp;
     while (millis() - t0 < 1200 && resp.length() < 2048) { while (c.available()) resp += (char)c.read(); delay(5); }
     c.stop();
@@ -401,7 +403,7 @@ void defaultCreds() {
     if (pane.pumpExit()) break;
     WiFiClient c; c.setTimeout(1);
     if (!c.connect(tgt, 80, 500)) { pane.push("connect fail"); break; }
-    c.print("GET / HTTP/1.0\r\nHost: " + tgt.toString() + "\r\nAuthorization: Basic " +
+    c.print("GET / HTTP/1.0\r\nHost: " + tgt.toString() + "\r\nUser-Agent: " + netid::userAgent() + "\r\nAuthorization: Basic " +
             b64(String(cr)) + "\r\n\r\n");
     uint32_t t0 = millis(); String resp;
     while (millis() - t0 < 800 && resp.length() < 64) { while (c.available()) resp += (char)c.read(); delay(5); }

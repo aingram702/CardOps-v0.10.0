@@ -9,6 +9,7 @@
 #include "../sdlog.h"
 #include "../config.h"
 #include "../rtcclock.h"
+#include "../netid.h"
 #include <WiFi.h>
 
 namespace mod {
@@ -34,6 +35,7 @@ void portScan() {
     String pass = ui::textInput("Password", "", true);
     ui::header("Joining...");
     WiFi.mode(WIFI_STA);
+    WiFi.setHostname(netid::hostname());
     WiFi.begin(ssid.c_str(), pass.length() ? pass.c_str() : nullptr);
     uint32_t t0 = millis();
     while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(200);

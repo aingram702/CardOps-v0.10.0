@@ -12,6 +12,7 @@ struct AppCfg {
   String  engagement; // engagement / RoE id
   float   loraFreq;   // MHz
   uint8_t loraSF;
+  String  stealthHost; // DHCP hostname presented in stealth mode (default Galaxy-S23)
 };
 extern AppCfg gCfg;
 

@@ -56,7 +56,7 @@ void mscExfil();        // USB mass-storage exfil target (gated)
 void loot();            // SD capture browser (view / hex / delete / flag)
 void evilPortal();      // authorized captive-portal credential capture
 void honeypot();        // open AP that logs associations (no creds)
-void webUi();           // SoftAP web UI: loot download + config
+void webUi();           // SoftAP remote console: status, scan, loot, safe settings
 void stealthMode();     // screen-off drop-box capture
 void settings();        // toggle engagement rails, channel lock, etc.
 void setClock();        // manual UTC clock set

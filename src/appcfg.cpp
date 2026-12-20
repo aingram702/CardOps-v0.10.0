@@ -34,6 +34,7 @@ void load() {
     else if (k == "theme")    { String t = v; t.toLowerCase(); gFlags.theme = (t == "stealth" || t == "1") ? 1 : 0; }
     else if (k == "lora_freq")  gCfg.loraFreq = v.toFloat();
     else if (k == "lora_sf")    gCfg.loraSF = constrain(v.toInt(), 7, 12);
+    else if (k == "stealth_host") gCfg.stealthHost = v;
   }
   f.close();
 }

@@ -39,6 +39,14 @@ int fileCount();
 // calls that would stall the capture).
 bool pcapBusy();
 
+// Force a fresh re-initialisation of the card (SD.end() then begin()). Use when
+// a card was inserted after boot or the first mount missed. Returns mounted().
+bool remount();
+
+// Human-readable card descriptor, e.g. "SDHC 29.7G @16M" (type, size, mount
+// clock), or "none" when not mounted. For the System-info diagnostic.
+String cardInfo();
+
 // JSON export helpers: jsonSibling("/cardops/scan_0001.csv") ->
 // "/cardops/scan_0001.jsonl"; jesc() escapes a value for embedding in JSON.
 String jsonSibling(const String& csvPath);

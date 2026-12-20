@@ -7,9 +7,10 @@
 
 namespace sdlog {
 
-static bool  s_mounted = false;
-static bool  s_busBegun = false;
-static File  s_pcap;
+static bool     s_mounted = false;
+static bool     s_busBegun = false;
+static uint32_t s_clockHz = 0;     // clock the card actually mounted at
+static File     s_pcap;
 static SPIClass s_spi(HSPI);   // shared by SD + LoRa Cap (same SCK/MISO/MOSI)
 
 SPIClass& spiBus() {
@@ -20,17 +21,62 @@ SPIClass& spiBus() {
   return s_spi;
 }
 
+// The microSD shares the HSPI bus with the LoRa-1262 / CC1101 Cap. If any other
+// device on that bus is left selected (CS low) the card will not enumerate, so
+// drive every chip-select on the bus HIGH (deselected) before touching the SD.
+static void deselectSharedBus() {
+  const int cs[] = { SD_CS_PIN, LORA_NSS, CC1101_CS };
+  for (size_t i = 0; i < sizeof(cs) / sizeof(cs[0]); ++i) {
+    if (cs[i] >= 0) { pinMode(cs[i], OUTPUT); digitalWrite(cs[i], HIGH); }
+  }
+}
+
 bool begin() {
   if (s_mounted) return true;
+  deselectSharedBus();
   spiBus();   // ensure the HSPI pins are attached exactly once
-  // Cardputer SD is happiest at a conservative clock on the shared bus.
-  if (!SD.begin(SD_CS_PIN, s_spi, 25000000)) {
-    s_mounted = false;
-    return false;
+  // Longer Cap traces on the shared bus often won't train at 25 MHz; fall back
+  // through slower clocks (and fully reset the driver between tries) so a card
+  // that the first attempt misses still mounts.
+  static const uint32_t kSpeeds[] = { 25000000, 16000000, 10000000, 4000000 };
+  for (size_t i = 0; i < sizeof(kSpeeds) / sizeof(kSpeeds[0]); ++i) {
+    if (i) { SD.end(); delay(20); }           // reset half-open state before retry
+    if (SD.begin(SD_CS_PIN, s_spi, kSpeeds[i])) {
+      s_clockHz = kSpeeds[i];
+      if (!SD.exists(LOG_ROOT)) SD.mkdir(LOG_ROOT);
+      s_mounted = true;
+      return true;
+    }
   }
-  if (!SD.exists(LOG_ROOT)) SD.mkdir(LOG_ROOT);
-  s_mounted = true;
-  return true;
+  s_mounted = false;
+  return false;
+}
+
+bool remount() {
+  s_mounted = false;
+  SD.end();
+  delay(30);
+  return begin();
+}
+
+String cardInfo() {
+  if (!s_mounted) return "none";
+  const char* t;
+  switch (SD.cardType()) {
+    case CARD_MMC:  t = "MMC";  break;
+    case CARD_SD:   t = "SDSC"; break;
+    case CARD_SDHC: t = "SDHC"; break;
+    default:        t = "SD";   break;
+  }
+  uint64_t mb = SD.cardSize() / (1024ULL * 1024ULL);
+  char b[48];
+  if (mb >= 1024)
+    snprintf(b, sizeof(b), "%s %.1fG @%luM", t, mb / 1024.0,
+             (unsigned long)(s_clockHz / 1000000));
+  else
+    snprintf(b, sizeof(b), "%s %luM @%luM", t, (unsigned long)mb,
+             (unsigned long)(s_clockHz / 1000000));
+  return String(b);
 }
 
 bool mounted() { return s_mounted; }

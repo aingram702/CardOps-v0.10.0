@@ -3,6 +3,7 @@
 #include "sdlog.h"
 #include "gps.h"
 #include "prefs.h"
+#include "netid.h"
 #include <M5Cardputer.h>
 
 namespace ui {
@@ -28,7 +29,7 @@ void applyTheme() {
   }
 }
 
-void cycleTheme() { gFlags.theme = gFlags.theme ? 0 : 1; applyTheme(); }
+void cycleTheme() { gFlags.theme = gFlags.theme ? 0 : 1; applyTheme(); netid::refresh(); }
 int  theme()      { return gFlags.theme; }
 
 void begin() {

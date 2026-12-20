@@ -62,7 +62,7 @@ static bool ensureImage(uint32_t bytes) {
 
 void mscExfil() {
   if (!gFlags.allowActive) { ui::confirm("Blocked","Enable Active TX","in Settings (RoE)."); return; }
-  if (!sdlog::begin()) { ui::toast("no SD", 1000); return; }
+  if (!sdlog::begin()) { ui::toast("no SD (FAT32? System>remount)", 1600); return; }
   if (!ui::confirm("USB drive?", "exposes exfil.img", "authorized target only")) return;
 
   uint32_t bytes = (uint32_t)CARDOPS_MSC_MB * 1024UL * 1024UL;

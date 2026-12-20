@@ -4,6 +4,60 @@ All notable changes to CardOps. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/); versions are the firmware
 `CARDOPS_VERSION` string.
 
+## [0.10.0] — 2026-12-19
+### Added — stealth blend-in profile (Samsung Android)
+- New `netid` identity layer. In **stealth** mode the device presents the
+  fingerprint of a Samsung Android phone to anyone watching the air/wire during
+  an authorized engagement; in **bench** mode it uses its real identity.
+  - **WiFi MAC** (STA, used for scans/probe-requests/joins) uses a real Samsung
+    IEEE OUI. The MAC is a Samsung OUI + *this device's own* lower 3 bytes —
+    a generic Samsung device, **not a clone of any specific handset** (so it
+    can't be misattributed to a real person's phone). Installed via the base-MAC
+    override at boot so every radio start inherits it.
+  - **DHCP hostname** looks like a Galaxy handset (`Galaxy-S23` default,
+    override with `stealth_host=` in `cardops.ini`).
+  - **HTTP User-Agent** on outbound requests (HTTP fingerprint, default-cred
+    check, portal clone) is a current Samsung-Chrome UA (Galaxy S23 / Android 14).
+  - **Web console AP** advertises a phone-style SSID (`Galaxy-S23`) in stealth
+    instead of `CardOps-Admin`.
+  - Identity follows the theme and swaps live on toggle (`b` / Settings → Theme),
+    applying at the next radio start. **System info** shows the active profile
+    and the current MAC.
+  - Scope: this only changes the device's **own** fingerprint to blend in — it
+    does not impersonate a specific person/device or spoof a target's MAC.
+
+## [0.9.1] — 2026-12-19
+### Fixed — SD card not detected
+- **Shared-bus contention**: the microSD shares the HSPI bus with the LoRa-1262 /
+  CC1101 Cap. Mount now drives every chip-select on the bus (SD, LoRa NSS,
+  CC1101 CS) HIGH before init, so a Cap device can't hold the bus and block the
+  card from enumerating.
+- **Clock fallback**: `sdlog::begin()` now tries 25 → 16 → 10 → 4 MHz (with a full
+  `SD.end()` between attempts) instead of a single 25 MHz try. Longer Cap traces
+  frequently won't train at 25 MHz, which looked like "no SD".
+### Added
+- **System info**: SD line now shows the live card descriptor (type / size /
+  mount clock, e.g. `SDHC 29.7G @16M`), and **`r` re-mounts** the card on demand
+  (for a card inserted after boot). Error toasts now point to it and flag FAT32.
+
+## [0.9.0] — 2026-12-18
+### Added
+- **Web console** (System → Web console): the old SoftAP loot page is now a full
+  remote dashboard served over the private WPA2 admin AP. Live auto-refreshing
+  status (battery, SD free, loot count, GPS fix/sats, clock, uptime, AP clients,
+  rails, theme, channel), a one-tap **passive WiFi scan** with results table,
+  loot browse + download, session-summary viewer, `cardops.ini` editor, and
+  **safe remote settings** (brightness, theme, JSON export, channel lock) plus
+  **clock sync from the browser's time**.
+  - Gated by a one-time **token shown on the device screen** (second factor over
+    the AP password); the token is regenerated each time the console starts and
+    cleared when it stops.
+  - **Passive by design**: the console cannot remotely arm or fire anything that
+    transmits or writes — no deauth, captive portal, LoRa/SubGHz TX, RFID/NFC
+    writes or emulation, and no BadUSB. Those keep their on-device rails and
+    physical confirm, so no bystander-affecting action can be triggered over the
+    air.
+
 ## [0.8.0] — 2026-12-17
 ### Added — usability
 - **Status-bar expansion**: header now shows SD free space (`…M`) and loot-file

@@ -16,6 +16,7 @@
 #include "../sdlog.h"
 #include "../rtcclock.h"
 #include "../session.h"
+#include "../netid.h"
 #include <WiFi.h>
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/ssl.h"
@@ -31,6 +32,7 @@ static bool tlsJoin() {
   if (ssid.isEmpty()) return false;
   String pass = ui::textInput("Password", "", true);
   WiFi.mode(WIFI_STA);
+  WiFi.setHostname(netid::hostname());
   WiFi.begin(ssid.c_str(), pass.length() ? pass.c_str() : nullptr);
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(200);

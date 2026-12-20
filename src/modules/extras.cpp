@@ -11,6 +11,7 @@
 #include "../prefs.h"
 #include "../gps.h"
 #include "../rtcclock.h"
+#include "../netid.h"
 
 namespace mod {
 
@@ -97,6 +98,7 @@ void settings() {
     } else if (s == 4) {
       gFlags.theme = gFlags.theme ? 0 : 1;
       ui::applyTheme();
+      netid::refresh();   // swap network identity with the theme
     }
     prefs::save();   // persist every change
   }
@@ -162,27 +164,33 @@ void stealthMode() {
 //  System info.
 // ---------------------------------------------------------------------------
 void sysInfo() {
-  ui::header("System");
   auto& d = M5Cardputer.Display;
-  uint8_t mac[6]; esp_wifi_get_mac(WIFI_IF_STA, mac);
-  char m[18]; snprintf(m, sizeof(m), "%02X:%02X:%02X:%02X:%02X:%02X",
-                       mac[0],mac[1],mac[2],mac[3],mac[4],mac[5]);
-  d.setCursor(4, 20);  d.print("CardOps v" CARDOPS_VERSION);
+  for (;;) {
+    ui::header("System");
+    d.setCursor(4, 20);  d.print("CardOps v" CARDOPS_VERSION);
 #ifdef CARDOPS_BOARD_ADV
-  d.setCursor(4, 34);  d.print("Board : Cardputer-Adv");
+    d.setCursor(4, 34);  d.print("Board : Cardputer-Adv");
 #else
-  d.setCursor(4, 34);  d.print("Board : Cardputer v1.1");
+    d.setCursor(4, 34);  d.print("Board : Cardputer v1.1");
 #endif
-  d.setCursor(4, 48);  d.print("MAC   : "); d.print(m);
-  d.setCursor(4, 62);  d.print("Flash : "); d.print(ESP.getFlashChipSize() / (1024*1024)); d.print(" MB");
-  d.setCursor(4, 76);  d.print("Heap  : "); d.print(ESP.getFreeHeap() / 1024); d.print(" KB");
-  d.setCursor(4, 90);  d.print("SD    : "); d.print(sdlog::mounted() ? "mounted" : "none");
-  int bat = M5.Power.getBatteryLevel();
-  d.setCursor(4, 104); d.print("Batt  : ");
-  if (bat < 0) d.print("n/a"); else { d.print(bat); d.print("% "); d.print(M5.Power.isCharging() ? "chg" : ""); }
-  d.setCursor(4, 120); d.setTextColor(0x8410, 0x0000);
-  d.print("b=theme  ` = back");
-  while (ui::readKey() != KEY_BACK) delay(20);
+    d.setCursor(4, 48);  d.print("MAC   : "); d.print(netid::macStr(0));
+    d.setCursor(4, 62);  d.print("Prof  : "); d.print(netid::stealth() ? "Samsung (stealth)" : "real");
+    d.setCursor(4, 76);  d.print("SD    : "); d.print(sdlog::mounted() ? sdlog::cardInfo() : String("none"));
+    d.setCursor(4, 90);  d.print("Heap  : "); d.print(ESP.getFreeHeap() / 1024); d.print(" KB");
+    int bat = M5.Power.getBatteryLevel();
+    d.setCursor(4, 104); d.print("Batt  : ");
+    if (bat < 0) d.print("n/a"); else { d.print(bat); d.print("% "); d.print(M5.Power.isCharging() ? "chg" : ""); }
+    d.setCursor(4, 120); d.setTextColor(0x8410, 0x0000);
+    d.print("r=remount SD  b=theme  ` = back");
+    for (;;) {
+      int k = ui::readKey();
+      if (k == KEY_BACK) return;
+      if (k == 'r') { ui::toast(sdlog::remount() ? sdlog::cardInfo().c_str()
+                                                 : "no SD (FAT32?)", 1400); break; }
+      if (k == 'b') { ui::cycleTheme(); prefs::save(); break; }  // redraw in new theme
+      delay(20);
+    }
+  }
 }
 
 }  // namespace mod

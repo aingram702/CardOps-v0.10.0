@@ -9,6 +9,7 @@
 #include "../ui.h"
 #include "../sdlog.h"
 #include "../config.h"
+#include "../netid.h"
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <SD.h>
@@ -21,6 +22,7 @@ static bool joinIfNeeded() {
   if (ssid.isEmpty()) return false;
   String pass = ui::textInput("Password", "", true);
   WiFi.mode(WIFI_STA);
+  WiFi.setHostname(netid::hostname());
   WiFi.begin(ssid.c_str(), pass.length() ? pass.c_str() : nullptr);
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < 12000) delay(200);
@@ -31,7 +33,7 @@ void portalClone() {
   if (!joinIfNeeded()) { ui::toast("not connected", 1000); return; }
   String url = ui::textInput("URL (http[s]://...)", "http://");
   if (url.length() < 8) return;
-  if (!sdlog::begin()) { ui::toast("no SD", 1000); return; }
+  if (!sdlog::begin()) { ui::toast("no SD (FAT32? System>remount)", 1600); return; }
   if (!SD.exists(LOG_ROOT "/portal")) SD.mkdir(LOG_ROOT "/portal");
 
   ui::LogPane pane("Portal clone");
@@ -39,7 +41,7 @@ void portalClone() {
   HTTPClient http;
   WiFiClient client;
   http.begin(client, url);
-  http.addHeader("User-Agent", "Mozilla/5.0");
+  http.addHeader("User-Agent", netid::userAgent());
   int code = http.GET();
   if (code <= 0) { pane.push("GET failed " + String(code)); while (!pane.pumpExit()) delay(20); http.end(); return; }
 

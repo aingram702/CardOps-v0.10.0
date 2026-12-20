@@ -179,6 +179,18 @@ mounted), plus — when a card is in — SD free space (`…M`) and loot-file co
 palette for low-light / covert use. Toggle with `b`, from **Settings → Theme**,
 or set `theme = stealth` in `cardops.ini`.
 
+**Stealth network profile (Samsung Android).** In stealth mode the device also
+blends in on the wire/air: its WiFi **MAC** uses a real Samsung IEEE OUI (OUI +
+this device's own lower bytes — a generic Samsung device, not a clone of any
+real handset), the **DHCP hostname** looks like a Galaxy phone (`Galaxy-S23` by
+default, override with `stealth_host=`), outbound **HTTP User-Agent** is a
+Samsung-Chrome string, and the **web-console AP** advertises as `Galaxy-S23`
+instead of `CardOps-Admin`. Bench mode uses the device's real identity. The MAC
+is set at boot and re-applies at the next radio start after a toggle; **System
+info** shows the active profile and current MAC. This changes only the device's
+own fingerprint for authorized blend-in — it does not impersonate a specific
+person or spoof a target's MAC.
+
 Navigate the main menu with `;`/`.`, `Enter` to open a module, `` ` `` to back
 out. Live-capture screens stream lines with a pinned status row; press `` ` `` to
 stop and return.
@@ -213,7 +225,7 @@ Set `CARDOPS_OPERATOR` / `CARDOPS_ENGAGEMENT` in `config.h`; both are written to
 | `/cardops/oui.txt` | `AABBCC Vendor name` per line | WiFi scan detail view |
 | `/cardops/portal/*.html` | HTML pretext page; must POST fields `u` & `p` to `/login` | Captive portal |
 | `/cardops/payloads/*.txt` | DuckyScript | BadUSB (badusb build) |
-| `/cardops/cardops.ini` | `key = value` (operator, engagement, active, portal, json, channel, brightness, theme, lora_freq, lora_sf) | boot config (overrides NVS) |
+| `/cardops/cardops.ini` | `key = value` (operator, engagement, active, portal, json, channel, brightness, theme, stealth_host, lora_freq, lora_sf) | boot config (overrides NVS) |
 
 **Output files (auto-named `prefix_NNNN.ext`):**
 
@@ -321,6 +333,25 @@ Browse `/cardops` on the SD: enter folders (the title shows the folder's file
 count + total size), open CSV/text captures in a scrolling pager (`;`/`.`) or a
 hex view, **flag** a file as a finding, **rename** it (field tagging), and delete
 files — all without pulling the card.
+
+### Web console
+Stands up a private WPA2 AP **CardOps-Admin** (password shown on the device) and
+serves a small dashboard. Join the AP, browse to the shown `http://…`, and enter
+the **one-time token** shown on the device screen (a second factor; it changes
+each time the console starts). From a phone/laptop you get:
+
+- **Live status** — battery, SD free, loot count, GPS fix/sats, clock, uptime, AP
+  clients, rails, theme, channel (auto-refreshes).
+- **WiFi scan** — one-tap passive scan with an SSID/BSSID/channel/RSSI/enc table.
+- **Loot** — browse and download any capture; read the session summary.
+- **Safe settings** — brightness, theme, JSON export, channel lock; edit
+  `cardops.ini`; **sync the clock** from the browser's time.
+
+**Passive by design.** The console *cannot* remotely arm or fire anything that
+transmits or writes — no deauth, captive portal, LoRa/SubGHz TX, RFID/NFC writes
+or emulation, and no BadUSB. Those stay behind the on-device rails and physical
+confirm, so nothing bystander-affecting can be triggered over the air. Use it as
+a remote *eyes + retrieval + housekeeping* console, not a remote trigger.
 
 ### Settings / RoE
 Toggle Active-TX and Portal rails (with confirm), cycle the channel lock

@@ -15,6 +15,7 @@
 #include "appcfg.h"
 #include "session.h"
 #include "rtcclock.h"
+#include "netid.h"
 #include "modules/modules.h"
 
 RuntimeFlags gFlags;    // defined once (declared extern in config.h)
@@ -45,6 +46,8 @@ void setup() {
 
   prefs::load();        // NVS first
   appcfg::load();       // /cardops/cardops.ini overrides NVS
+  netid::begin();       // install network identity (Samsung profile in stealth)
+                        // before any WiFi init, so every radio start inherits it
 
   M5Cardputer.Display.setRotation(1);
   M5Cardputer.Display.setBrightness(gFlags.brightness);
@@ -140,13 +143,13 @@ void loop() {
               {"BadUSB payloads","Mass-storage exfil"},
               {mod::badusb, mod::mscExfil}); break;
     case 6: runMenu("System",
-              {"Loot browser","Web UI (admin AP)","Captive portal","Clone web page","Honeypot AP",
+              {"Loot browser","Web console","Captive portal","Clone web page","Honeypot AP",
                "Stealth mode","Settings / RoE","Set clock","System info"},
               {mod::loot, mod::webUi, mod::evilPortal, mod::portalClone, mod::honeypot,
                mod::stealthMode, mod::settings, mod::setClock, mod::sysInfo}); break;
 #else
     case 5: runMenu("System",
-              {"Loot browser","Web UI (admin AP)","Captive portal","Clone web page","Honeypot AP",
+              {"Loot browser","Web console","Captive portal","Clone web page","Honeypot AP",
                "Stealth mode","Settings / RoE","Set clock","System info"},
               {mod::loot, mod::webUi, mod::evilPortal, mod::portalClone, mod::honeypot,
                mod::stealthMode, mod::settings, mod::setClock, mod::sysInfo}); break;

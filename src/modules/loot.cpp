@@ -165,7 +165,7 @@ static void browse(const String& dirPath) {
 }
 
 void loot() {
-  if (!sdlog::begin()) { ui::confirm("No SD", "insert a card to", "browse captures"); return; }
+  if (!sdlog::begin()) { ui::confirm("No SD card", "Insert a FAT32 card;", "System > r=remount"); return; }
   if (!SD.exists(LOG_ROOT)) { ui::toast("no /cardops yet", 1000); return; }
   browse(LOG_ROOT);
 }
